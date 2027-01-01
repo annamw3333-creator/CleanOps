@@ -1,0 +1,10 @@
+.env
+.env.*
+*.env
+.seed_passwords.env
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/
+venv/
+.venv/

@@ -1,0 +1,60 @@
+# Render Blueprint — CleanOps API (permanent URL: https://cleanops-api.onrender.com if the name is free)
+# Secrets marked `sync: false` are entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: cleanops-api
+    runtime: python
+    rootDir: backend
+    region: oregon
+    plan: starter            # Starter ($7/mo): always-on, no cold start (chosen by Anna)
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app.main:app -c gunicorn.conf.py
+    healthCheckPath: /api/ready
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: ENV
+        value: production
+      - key: MONGO_URL
+        sync: false          # MongoDB Atlas SRV string
+      - key: DB_NAME
+        value: cleanops
+      - key: ADMIN_EMAIL
+        value: hello@aestheticabodes.ca
+      - key: OWNER_ADMIN_EMAIL
+        sync: false
+      - key: OWNER_ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://clean0ps.com,https://www.clean0ps.com,https://app.clean0ps.com
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: TRUSTED_PROXY_HOPS
+        value: "3"
+      - key: WEB_CONCURRENCY
+        value: "2"             # free = 512 MB RAM; use 4 on Starter/Standard
+      - key: MONGO_MAX_POOL_SIZE
+        value: "50"
+      - key: ALLOW_GUEST_LOGIN
+        value: "false"
+      - key: ALLOW_EMERGENT_OAUTH
+        value: "false"
+      - key: PASSWORD_MIN_LENGTH
+        value: "10"
+      - key: SESSION_TTL_DAYS
+        value: "30"
+      - key: APP_PUBLIC_URL
+        value: https://clean0ps.com
+      - key: STRIPE_API_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false

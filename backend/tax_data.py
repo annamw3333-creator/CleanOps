@@ -15,7 +15,7 @@ CPP_MAX = 4230.45
 CPP2_CEILING = 85000
 CPP2_RATE = 0.04
 CPP2_MAX = 416.00
-CPP_SE_RATE = 0.1190           # self-employed base
+CPP_SE_RATE = 0.1190
 CPP_SE_MAX = 8460.90
 CPP2_SE_RATE = 0.08
 CPP2_SE_MAX = 832.00
@@ -29,7 +29,6 @@ EI_MAX_QC = 895.70
 
 PAY_FREQUENCIES = {"weekly": 52, "biweekly": 26, "semimonthly": 24, "monthly": 12}
 
-# province code -> {name, brackets:[(upper,rate)], bpa, lowest}
 PROVINCES = {
     "AB": {"name": "Alberta", "bpa": 22769, "brackets": [(61200, 0.08), (154259, 0.10), (185111, 0.12), (246813, 0.13), (370220, 0.14), (float("inf"), 0.15)]},
     "BC": {"name": "British Columbia", "bpa": 13216, "brackets": [(50363, 0.056), (100728, 0.077), (115648, 0.105), (140430, 0.1229), (190405, 0.147), (265545, 0.168), (float("inf"), 0.205)]},
@@ -96,10 +95,9 @@ def compute_paystub(province: str, hourly_rate: float, hours_per_week: float,
                            "total_deductions": per(total), "net": per(net)},
         }
     else:
-        # freelancer / subcontractor (self-employed): no EI; CPP both portions; tax set-aside estimate
         cpp_se = min(max(min(annual_gross, CPP_YMPE) - CPP_EXEMPT, 0) * CPP_SE_RATE, CPP_SE_MAX)
         cpp2_se = min(max(min(annual_gross, CPP2_CEILING) - CPP_YMPE, 0) * CPP2_SE_RATE, CPP2_SE_MAX)
-        taxable = max(0.0, annual_gross - cpp_se * 0.5)  # half of CPP is deductible
+        taxable = max(0.0, annual_gross - cpp_se * 0.5)
         fed_tax = max(0.0, _bracket_tax(taxable, FED_BRACKETS) - FED_BPA * FED_LOWEST)
         prov_low = prov["brackets"][0][1]
         prov_tax = max(0.0, _bracket_tax(taxable, prov["brackets"]) - prov["bpa"] * prov_low)
