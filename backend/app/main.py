@@ -28,6 +28,7 @@ from app.routers import (
     shifts,
     extras,
     shoutouts,
+    downloads,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -102,6 +103,7 @@ app.include_router(org.router, prefix="/api")
 app.include_router(shifts.router, prefix="/api")
 app.include_router(extras.router, prefix="/api")
 app.include_router(shoutouts.router, prefix="/api")
+app.include_router(downloads.router, prefix="/api")
 
 
 @app.on_event("startup")
