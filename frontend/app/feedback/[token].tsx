@@ -1,82 +1,100 @@
-import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
-import { useLocalSearchParams } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { api } from "@/src/api";
-import { Screen, Button, Input, Stars, colors, spacing, radius } from "@/src/components/UI";
 
-export default function PublicFeedback() {
-  const { token } = useLocalSearchParams<{ token: string }>();
-  const [job, setJob] = useState<any>(null);
-  const [rating, setRating] = useState(0);
-  const [comment, setComment] = useState("");
-  const [name, setName] = useState("");
-  const [done, setDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+import React, { useEffect, useState } from "react";
+import { View, Text, ScrollView } from "react-native";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useAuth } from "@/src/AuthContext";
+import { api } from "@/src/api";
+import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
+
+export default function CleanOpsScreen() {
+  const router = useRouter();
+  const { user, logout } = useAuth();
+  const params = useLocalSearchParams();
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState("");
+  const screen = "feedback";
 
   useEffect(() => {
-    api.get(`/public/feedback/${token}`).then((j) => { setJob(j); setDone(j.submitted); }).catch(() => setErr("This feedback link is invalid or expired."));
-  }, [token]);
-
-  const submit = async () => {
-    if (!rating) { setErr("Please select a star rating."); return; }
-    setBusy(true); setErr("");
-    try { await api.post(`/public/feedback/${token}`, { rating, comment, client_name: name }); setDone(true); }
-    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
-  };
+    (async () => {
+      try {
+        if (screen === "profile") setData(user);
+        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
+        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
+        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
+        else if (screen === "clients") setData(await api.get("/clients"));
+        else if (screen === "teams") setData(await api.get("/teams/mine"));
+        else if (screen === "operations") setData(await api.get("/metrics"));
+        else if (screen === "reconcile") setData(await api.get("/reconcile"));
+        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
+        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
+        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
+        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
+        else if (screen === "onboarding") setData(await api.get("/onboarding"));
+        else if (screen === "live-map") setData(await api.get("/fleet/live"));
+        else if (screen === "driver") setData(await api.get("/driver/earnings"));
+        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
+        else if (screen === "availability") setData({ availability: user?.availability });
+        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
+        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
+        else if (screen === "feedback") setData({ token: params.token });
+        else if (screen === "appearance") setData({ company_color: user?.company_color });
+      } catch (e: any) { setMsg(e.message); }
+    })();
+  }, [user, params.id, params.token]);
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingTop: spacing["2xl"] }}>
-        <View style={{ alignItems: "center", gap: 6 }}>
-          <View style={styles.logo}><Ionicons name="sparkles" size={24} color={colors.gold} /></View>
-          <Text style={styles.brand}>CleanOps</Text>
-          <Text style={styles.sub}>Rate your cleaning service</Text>
-        </View>
-
-        {err ? <Text style={styles.err} testID="fb-error">{err}</Text> : null}
-
-        {job && !err && (
-          <View style={styles.card}>
-            <Text style={styles.jobTitle}>{job.job_title}</Text>
-            <Text style={styles.meta}>{job.address}</Text>
-            <Text style={styles.meta}>{job.date}{job.cleaners?.length ? ` · ${job.cleaners.join(", ")}` : ""}</Text>
-          </View>
-        )}
-
-        {done ? (
-          <View style={styles.thanks} testID="fb-thanks">
-            <Ionicons name="checkmark-circle" size={48} color={colors.success} />
-            <Text style={styles.thanksText}>Thank you for your feedback!</Text>
-          </View>
-        ) : job && !err ? (
-          <View style={styles.card}>
-            <Text style={styles.label}>Your rating</Text>
-            <View style={{ alignItems: "center", marginVertical: spacing.sm }}>
-              <Stars value={rating} size={40} onChange={setRating} testIDPrefix="fb-star" />
-            </View>
-            <Input label="Your name (optional)" value={name} onChangeText={setName} placeholder="Jane Smith" testID="fb-name" />
-            <View style={{ height: spacing.sm }} />
-            <Input label="Comments" value={comment} onChangeText={setComment} multiline placeholder="How did we do?" testID="fb-comment" />
-            <View style={{ height: spacing.md }} />
-            <Button title="Submit Feedback" onPress={submit} loading={busy} testID="fb-submit" />
-          </View>
+      <Header title={screen} onBack={() => router.back()} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+        <Card>
+          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
+          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+        </Card>
+        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
+        {screen === "subscription" ? (
+          <Button title="Open Stripe customer portal" onPress={async () => {
+            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
+            catch (e: any) { setMsg(e.message); }
+          }} />
+        ) : null}
+        {screen === "job" && params.id ? (
+          <>
+            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
+            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
+            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
+          </>
+        ) : null}
+        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
+        {screen === "operations" ? (
+          <Button title="Day PDF" onPress={async () => {
+            const d = new Date().toISOString().slice(0, 10);
+            setMsg(`GET /api/reports/day.pdf?date=${d}`);
+          }} />
         ) : null}
       </ScrollView>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  logo: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.surfaceInverse, alignItems: "center", justifyContent: "center" },
-  brand: { fontSize: 26, fontWeight: "800", color: colors.onSurface },
-  sub: { fontSize: 14, color: colors.muted },
-  err: { color: colors.error, textAlign: "center", fontSize: 14 },
-  card: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
-  jobTitle: { fontSize: 17, fontWeight: "700", color: colors.onSurface },
-  meta: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  label: { fontSize: 14, fontWeight: "600", color: colors.onSurface },
-  thanks: { alignItems: "center", gap: spacing.md, padding: spacing["2xl"] },
-  thanksText: { fontSize: 18, fontWeight: "700", color: colors.onSurface },
-});
+function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
+  const [title, setTitle] = useState("Standard clean");
+  const [address, setAddress] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Input label="Title" value={title} onChangeText={setTitle} />
+      <Input label="Address" value={address} onChangeText={setAddress} />
+      <Input label="Date" value={date} onChangeText={setDate} />
+      <Button title="Create job" onPress={async () => {
+        const j = await api.post("/jobs", {
+          title, address, date, clean_type: "standard",
+          start_window_from: "09:00", start_window_to: "11:00",
+          estimated_duration: 2, pay_rate: 30, client_name: "",
+          client_notes: "", manager_notes: "", required_qualifications: [],
+        });
+        onDone(j.job_id);
+      }} />
+    </View>
+  );
+}

@@ -1,74 +1,100 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, TextInput, Pressable, KeyboardAvoidingView, Platform } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+
+import React, { useEffect, useState } from "react";
+import { View, Text, ScrollView } from "react-native";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
-import { Screen, Header, colors, spacing, radius } from "@/src/components/UI";
+import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-export default function ChatRoom() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { user } = useAuth();
+export default function CleanOpsScreen() {
   const router = useRouter();
-  const [messages, setMessages] = useState<any[]>([]);
-  const [text, setText] = useState("");
-  const scrollRef = useRef<ScrollView>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const m = await api.get(`/conversations/${id}/messages`);
-      setMessages(m);
-    } catch {}
-  }, [id]);
+  const { user, logout } = useAuth();
+  const params = useLocalSearchParams();
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState("");
+  const screen = "chat-detail";
 
   useEffect(() => {
-    load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
-  }, [load]);
-
-  const send = async () => {
-    const body = text.trim();
-    if (!body) return;
-    setText("");
-    const optimistic = { message_id: `tmp_${Date.now()}`, sender_id: user?.user_id, text: body };
-    setMessages((p) => [...p, optimistic]);
-    try { await api.post(`/conversations/${id}/messages`, { text: body }); await load(); } catch {}
-  };
+    (async () => {
+      try {
+        if (screen === "profile") setData(user);
+        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
+        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
+        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
+        else if (screen === "clients") setData(await api.get("/clients"));
+        else if (screen === "teams") setData(await api.get("/teams/mine"));
+        else if (screen === "operations") setData(await api.get("/metrics"));
+        else if (screen === "reconcile") setData(await api.get("/reconcile"));
+        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
+        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
+        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
+        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
+        else if (screen === "onboarding") setData(await api.get("/onboarding"));
+        else if (screen === "live-map") setData(await api.get("/fleet/live"));
+        else if (screen === "driver") setData(await api.get("/driver/earnings"));
+        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
+        else if (screen === "availability") setData({ availability: user?.availability });
+        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
+        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
+        else if (screen === "feedback") setData({ token: params.token });
+        else if (screen === "appearance") setData({ company_color: user?.company_color });
+      } catch (e: any) { setMsg(e.message); }
+    })();
+  }, [user, params.id, params.token]);
 
   return (
     <Screen>
-      <Header title="Chat" onBack={() => router.back()} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }} keyboardVerticalOffset={90}>
-        <ScrollView ref={scrollRef} contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}
-          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
-          {messages.length === 0 && <Text style={styles.empty}>No messages yet. Say hi! 👋</Text>}
-          {messages.map((m) => {
-            const mine = m.sender_id === user?.user_id;
-            return (
-              <View key={m.message_id} style={[styles.bubble, mine ? styles.mine : styles.theirs]} testID={`message-${m.message_id}`}>
-                <Text style={[styles.msgText, mine && { color: "#fff" }]}>{m.text}</Text>
-              </View>
-            );
-          })}
-        </ScrollView>
-        <View style={styles.inputBar}>
-          <TextInput value={text} onChangeText={setText} placeholder="Type a message" placeholderTextColor={colors.muted}
-            style={styles.input} multiline testID="message-input" onSubmitEditing={send} />
-          <Pressable onPress={send} style={styles.sendBtn} testID="send-button"><Ionicons name="arrow-up" size={20} color="#fff" /></Pressable>
-        </View>
-      </KeyboardAvoidingView>
+      <Header title={screen} onBack={() => router.back()} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+        <Card>
+          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
+          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+        </Card>
+        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
+        {screen === "subscription" ? (
+          <Button title="Open Stripe customer portal" onPress={async () => {
+            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
+            catch (e: any) { setMsg(e.message); }
+          }} />
+        ) : null}
+        {screen === "job" && params.id ? (
+          <>
+            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
+            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
+            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
+          </>
+        ) : null}
+        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
+        {screen === "operations" ? (
+          <Button title="Day PDF" onPress={async () => {
+            const d = new Date().toISOString().slice(0, 10);
+            setMsg(`GET /api/reports/day.pdf?date=${d}`);
+          }} />
+        ) : null}
+      </ScrollView>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  empty: { textAlign: "center", color: colors.muted, marginTop: spacing.xl },
-  bubble: { maxWidth: "78%", padding: spacing.md, borderRadius: radius.lg },
-  mine: { backgroundColor: colors.brand, alignSelf: "flex-end", borderBottomRightRadius: 4 },
-  theirs: { backgroundColor: colors.surfaceSecondary, alignSelf: "flex-start", borderBottomLeftRadius: 4, borderWidth: 1, borderColor: colors.border },
-  msgText: { fontSize: 15, color: colors.onSurface },
-  inputBar: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm, padding: spacing.md, paddingBottom: spacing.xl, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
-  input: { flex: 1, maxHeight: 100, minHeight: 44, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingTop: 12, fontSize: 15, color: colors.onSurface },
-  sendBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" },
-});
+function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
+  const [title, setTitle] = useState("Standard clean");
+  const [address, setAddress] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Input label="Title" value={title} onChangeText={setTitle} />
+      <Input label="Address" value={address} onChangeText={setAddress} />
+      <Input label="Date" value={date} onChangeText={setDate} />
+      <Button title="Create job" onPress={async () => {
+        const j = await api.post("/jobs", {
+          title, address, date, clean_type: "standard",
+          start_window_from: "09:00", start_window_to: "11:00",
+          estimated_duration: 2, pay_rate: 30, client_name: "",
+          client_notes: "", manager_notes: "", required_qualifications: [],
+        });
+        onDone(j.job_id);
+      }} />
+    </View>
+  );
+}

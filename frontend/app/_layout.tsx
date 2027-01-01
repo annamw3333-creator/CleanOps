@@ -1,11 +1,10 @@
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { LogBox, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { AuthProvider } from "@/src/AuthContext";
 import { ThemeProvider, useTheme } from "@/src/ThemeContext";
@@ -13,18 +12,30 @@ import DemoBanner from "@/src/components/DemoBanner";
 import { colors } from "@/src/theme";
 
 LogBox.ignoreAllLogs(true);
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** Absolute failsafe — never leave native splash up more than a few seconds. */
+const SPLASH_MAX_MS = 4000;
 
 export default function RootLayout() {
   const [loaded, error] = useIconFonts();
+  const [forceReady, setForceReady] = useState(false);
 
   useEffect(() => {
     if (loaded || error) {
-      SplashScreen.hideAsync();
+      SplashScreen.hideAsync().catch(() => {});
     }
   }, [loaded, error]);
 
-  if (!loaded && !error) return null;
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setForceReady(true);
+      SplashScreen.hideAsync().catch(() => {});
+    }, SPLASH_MAX_MS);
+    return () => clearTimeout(t);
+  }, []);
+
+  if (!loaded && !error && !forceReady) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -63,6 +74,16 @@ function ThemedShell() {
         <Stack.Screen name="live-map" />
         <Stack.Screen name="reconcile" />
         <Stack.Screen name="availability" />
+        <Stack.Screen name="schedule-board" />
+        <Stack.Screen name="today" />
+        <Stack.Screen name="insights" />
+        <Stack.Screen name="portal/[token]" />
+        <Stack.Screen name="ops-hub" />
+        <Stack.Screen name="booking-form" />
+        <Stack.Screen name="checklist-templates" />
+        <Stack.Screen name="sms-settings" />
+        <Stack.Screen name="appearance" />
+        <Stack.Screen name="audit-log" />
       </Stack>
     </View>
   );

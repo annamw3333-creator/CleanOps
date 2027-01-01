@@ -1,118 +1,100 @@
-import React, { useMemo, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable } from "react-native";
-import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import * as Clipboard from "expo-clipboard";
+
+import React, { useEffect, useState } from "react";
+import { View, Text, ScrollView } from "react-native";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/AuthContext";
-import { Screen, Header, Card, colors, spacing, radius } from "@/src/components/UI";
+import { api } from "@/src/api";
+import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-export default function BookingForm() {
+export default function CleanOpsScreen() {
   const router = useRouter();
-  const { user } = useAuth();
-  const [copied, setCopied] = useState(false);
+  const { user, logout } = useAuth();
+  const params = useLocalSearchParams();
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState("");
+  const screen = "booking-form";
 
-  const base = (process.env.EXPO_PUBLIC_BACKEND_URL || "").replace(/\/$/, "");
-  const apiUrl = `${base}/api/public/book/${user?.user_id}`;
-
-  const snippet = useMemo(() => `<!-- CleanOps booking form -->
-<div id="cleanops-booking"></div>
-<script>
-(function(){
-  var API = "${apiUrl}";
-  var el = document.getElementById("cleanops-booking");
-  var box = "padding:10px;border:1px solid #d5d9e0;border-radius:8px;font-size:15px";
-  el.innerHTML =
-    '<form style="max-width:440px;font-family:sans-serif;display:grid;gap:10px">'
-    + '<h3 style="margin:0 0 4px">Book a Cleaning</h3>'
-    + '<input name="client_name" placeholder="Your name" required style="'+box+'"/>'
-    + '<input name="email" type="email" placeholder="Email" style="'+box+'"/>'
-    + '<input name="phone" placeholder="Phone" style="'+box+'"/>'
-    + '<input name="address" placeholder="Service address" required style="'+box+'"/>'
-    + '<input name="date" type="date" required style="'+box+'"/>'
-    + '<select name="clean_type" style="'+box+'">'
-      + '<option value="standard">Standard clean</option>'
-      + '<option value="deep">Deep clean</option>'
-      + '<option value="airbnb">Airbnb turnover</option>'
-      + '<option value="move_out">Move-out clean</option></select>'
-    + '<textarea name="notes" placeholder="Notes (pets, access, etc.)" rows="3" style="'+box+'"></textarea>'
-    + '<button type="submit" style="padding:12px;border:0;border-radius:8px;background:#1a5f7a;color:#fff;font-size:16px;cursor:pointer">Request Booking</button>'
-    + '<p id="cleanops-msg" style="margin:4px 0;color:#1a5f7a"></p></form>';
-  el.querySelector("form").addEventListener("submit", function(e){
-    e.preventDefault();
-    var f = e.target, data = {};
-    ["client_name","email","phone","address","date","clean_type","notes"].forEach(function(k){ data[k] = f[k].value; });
-    fetch(API, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(data) })
-      .then(function(r){ return r.json(); })
-      .then(function(d){ document.getElementById("cleanops-msg").innerText = d.message || "Booking received!"; f.reset(); })
-      .catch(function(){ document.getElementById("cleanops-msg").innerText = "Something went wrong. Please try again."; });
-  });
-})();
-</script>`, [apiUrl]);
-
-  const copy = async () => {
-    await Clipboard.setStringAsync(snippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  useEffect(() => {
+    (async () => {
+      try {
+        if (screen === "profile") setData(user);
+        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
+        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
+        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
+        else if (screen === "clients") setData(await api.get("/clients"));
+        else if (screen === "teams") setData(await api.get("/teams/mine"));
+        else if (screen === "operations") setData(await api.get("/metrics"));
+        else if (screen === "reconcile") setData(await api.get("/reconcile"));
+        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
+        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
+        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
+        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
+        else if (screen === "onboarding") setData(await api.get("/onboarding"));
+        else if (screen === "live-map") setData(await api.get("/fleet/live"));
+        else if (screen === "driver") setData(await api.get("/driver/earnings"));
+        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
+        else if (screen === "availability") setData({ availability: user?.availability });
+        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
+        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
+        else if (screen === "feedback") setData({ token: params.token });
+        else if (screen === "appearance") setData({ company_color: user?.company_color });
+      } catch (e: any) { setMsg(e.message); }
+    })();
+  }, [user, params.id, params.token]);
 
   return (
     <Screen>
-      <Header title="Booking Form" subtitle="Embed on your website" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 60, gap: spacing.md }}>
-        <Card style={{ gap: spacing.sm }}>
-          <View style={styles.iconRow}>
-            <View style={styles.iconWrap}><Ionicons name="code-slash" size={22} color={colors.brand} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title}>Ready-to-embed form</Text>
-              <Text style={styles.hint}>Paste this snippet into any webpage. New requests land in your Work Hub as pending jobs.</Text>
-            </View>
-          </View>
+      <Header title={screen} onBack={() => router.back()} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+        <Card>
+          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
+          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
         </Card>
-
-        <Card style={{ gap: spacing.sm }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Text style={styles.label}>HTML Snippet</Text>
-            <Pressable onPress={copy} style={styles.copyBtn} testID="copy-snippet">
-              <Ionicons name={copied ? "checkmark" : "copy-outline"} size={15} color="#fff" />
-              <Text style={styles.copyText}>{copied ? "Copied!" : "Copy"}</Text>
-            </Pressable>
-          </View>
-          <ScrollView horizontal style={styles.codeBox} contentContainerStyle={{ padding: spacing.md }}>
-            <Text style={styles.code} selectable testID="snippet-text">{snippet}</Text>
-          </ScrollView>
-        </Card>
-
-        <Card style={{ gap: spacing.xs }}>
-          <Text style={styles.label}>How it works</Text>
-          <Step n="1" text="Copy the snippet above." />
-          <Step n="2" text="Paste it into your website's HTML (Squarespace, Wix, WordPress, or a raw page)." />
-          <Step n="3" text="Visitors fill it out — bookings appear instantly in your Work Hub as pending jobs, using your custom checklist." />
-          <Text style={[styles.hint, { marginTop: spacing.sm }]}>Note: the form points at your current CleanOps URL. After you publish/deploy, re-copy the snippet so it uses your live domain.</Text>
-        </Card>
+        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
+        {screen === "subscription" ? (
+          <Button title="Open Stripe customer portal" onPress={async () => {
+            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
+            catch (e: any) { setMsg(e.message); }
+          }} />
+        ) : null}
+        {screen === "job" && params.id ? (
+          <>
+            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
+            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
+            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
+          </>
+        ) : null}
+        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
+        {screen === "operations" ? (
+          <Button title="Day PDF" onPress={async () => {
+            const d = new Date().toISOString().slice(0, 10);
+            setMsg(`GET /api/reports/day.pdf?date=${d}`);
+          }} />
+        ) : null}
       </ScrollView>
     </Screen>
   );
 }
 
-const Step = ({ n, text }: any) => (
-  <View style={styles.step}>
-    <View style={styles.stepNum}><Text style={styles.stepNumText}>{n}</Text></View>
-    <Text style={styles.stepText}>{text}</Text>
-  </View>
-);
-
-const styles = StyleSheet.create({
-  iconRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  iconWrap: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.sage, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 16, fontWeight: "700", color: colors.onSurface },
-  hint: { fontSize: 12.5, color: colors.muted, lineHeight: 18 },
-  label: { fontSize: 15, fontWeight: "700", color: colors.onSurface },
-  copyBtn: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.brand, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill },
-  copyText: { color: "#fff", fontWeight: "700", fontSize: 12.5 },
-  codeBox: { backgroundColor: "#0f172a", borderRadius: radius.md, maxHeight: 260 },
-  code: { fontFamily: "monospace", fontSize: 11, color: "#a5f3fc", lineHeight: 16 },
-  step: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, paddingVertical: 4 },
-  stepNum: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" },
-  stepNumText: { color: "#fff", fontWeight: "800", fontSize: 12 },
-  stepText: { flex: 1, fontSize: 13.5, color: colors.onSurface, lineHeight: 19 },
-});
+function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
+  const [title, setTitle] = useState("Standard clean");
+  const [address, setAddress] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Input label="Title" value={title} onChangeText={setTitle} />
+      <Input label="Address" value={address} onChangeText={setAddress} />
+      <Input label="Date" value={date} onChangeText={setDate} />
+      <Button title="Create job" onPress={async () => {
+        const j = await api.post("/jobs", {
+          title, address, date, clean_type: "standard",
+          start_window_from: "09:00", start_window_to: "11:00",
+          estimated_duration: 2, pay_rate: 30, client_name: "",
+          client_notes: "", manager_notes: "", required_qualifications: [],
+        });
+        onDone(j.job_id);
+      }} />
+    </View>
+  );
+}

@@ -1,96 +1,143 @@
-import React, { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, RefreshControl } from "react-native";
+import React, { useCallback, useMemo, useState } from "react";
+import { Text, ScrollView, RefreshControl, View, Pressable } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
-import { Screen, Header, Chip, EmptyState, Card, Button, colors, spacing } from "@/src/components/UI";
-import { JobRow } from "./index";
+import {
+  Screen, Header, Card, Button, StatusPill, EmptyState, colors, spacing,
+} from "@/src/components/UI";
 
-export default function Jobs() {
+type FilterKey = "all" | "active" | "pending" | "done";
+
+const FILTERS: { key: FilterKey; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "active", label: "Active" },
+  { key: "pending", label: "Pending" },
+  { key: "done", label: "Done" },
+];
+
+function matchesFilter(job: any, filter: FilterKey) {
+  const status = String(job?.status || "").toLowerCase();
+  if (filter === "all") return true;
+  if (filter === "pending") return status === "pending";
+  if (filter === "done") return status === "completed" || status === "cancelled";
+  // Active = not completed/cancelled
+  return status !== "completed" && status !== "cancelled";
+}
+
+/** Local JobRow extension (avoids circular import with index; includes pay_rate). */
+function JobCard({ job, onPress }: { job: any; onPress: () => void }) {
+  return (
+    <Card onPress={onPress} style={{ gap: spacing.sm, borderLeftWidth: 4, borderLeftColor: colors.brand }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: colors.onSurface, flex: 1 }}>{job.title}</Text>
+        <StatusPill status={job.status} small />
+      </View>
+      <Text style={{ color: colors.muted }}>{job.address}</Text>
+      <Text style={{ color: colors.muted }}>
+        {job.date} · {job.start_window_from || "—"}–{job.start_window_to || "—"}
+      </Text>
+      {job.pay_rate != null && job.pay_rate !== "" ? (
+        <Text style={{ color: colors.brand, fontWeight: "600" }}>${job.pay_rate}/hr</Text>
+      ) : null}
+    </Card>
+  );
+}
+
+export default function WorkHub() {
   const { user } = useAuth();
   const router = useRouter();
-  const canBid = user?.role === "cleaner" || user?.role === "owner_cleaner" || user?.role === "admin";
-  const canPost = user?.role !== "cleaner";
   const isCleaner = user?.role === "cleaner";
-  const isEmployerCleaner = user?.account_origin === "employer";
-  const tier = user?.tier || "free";
-  const [tab, setTab] = useState(canBid ? "available" : "mine");
   const [jobs, setJobs] = useState<any[]>([]);
+  const [filter, setFilter] = useState<FilterKey>("all");
   const [refreshing, setRefreshing] = useState(false);
-
-  const tabs = [
-    ...(canBid ? [{ k: "available", l: isEmployerCleaner ? "Company Jobs" : "Available" }, { k: "assigned", l: "My Work" }] : []),
-    ...(canPost ? [{ k: "mine", l: "Posted" }] : []),
-  ];
+  const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    try { setJobs(await api.get(`/jobs?scope=${tab}`)); } catch {}
-  }, [tab]);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
-  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
-
-  const [msg, setMsg] = useState("");
-  const addToSchedule = async (jobId: string) => {
     try {
-      const r = await api.post(`/jobs/${jobId}/apply`);
-      setMsg(r.auto_accepted ? "Added & auto-accepted! It's on your schedule." : "Added to your schedule — pending poster approval.");
-      await load();
-      setTimeout(() => setMsg(""), 3500);
-    } catch (e: any) { setMsg(e.message); setTimeout(() => setMsg(""), 4000); }
-  };
+      setError("");
+      const scope = isCleaner ? "assigned" : "mine";
+      const data = await api.get(`/jobs?scope=${scope}`);
+      setJobs(Array.isArray(data) ? data : data?.jobs || []);
+    } catch (e: any) {
+      setError(e.message || "Failed to load jobs");
+      setJobs([]);
+    }
+  }, [isCleaner]);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const filtered = useMemo(() => jobs.filter((j) => matchesFilter(j, filter)), [jobs, filter]);
 
   return (
     <Screen>
-      <Header title={isCleaner ? "Jobs" : "Work Hub"} />
-      {tabs.length > 1 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 56 }} contentContainerStyle={{ gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.md }}>
-          {tabs.map((t) => <Chip key={t.k} label={t.l} active={tab === t.k} onPress={() => setTab(t.k)} testID={`jobs-tab-${t.k}`} />)}
-        </ScrollView>
-      )}
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: tabs.length > 1 ? 0 : spacing.lg, paddingBottom: 100, gap: spacing.md }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        {msg ? <Text style={{ color: colors.brand, fontWeight: "600", textAlign: "center" }} testID="jobs-msg">{msg}</Text> : null}
-        {jobs.length === 0 ? (
-          <Card><EmptyState icon="briefcase-outline" title="No jobs here"
-            subtitle={tab === "available" ? "No jobs match your qualifications & availability yet. Update your profile to qualify for more." : "Nothing to show."} /></Card>
-        ) : tab === "available" ? jobs.map((j) => (
-          <View key={j.job_id} style={{ gap: spacing.sm }}>
-            <JobRow job={j} onPress={() => router.push(`/job/${j.job_id}`)} />
-            {j.fits_availability === false ? (
-              <View style={styles.outsideRow} testID={`outside-${j.job_id}`}>
-                <View style={styles.outsideBadge}>
-                  <Ionicons name="time-outline" size={13} color={colors.warning} />
-                  <Text style={styles.outsideText}>Outside your hours</Text>
-                </View>
-                <Button title="Adjust availability" variant="outline" icon="calendar-clear-outline"
-                  onPress={() => router.push("/availability")} style={{ flex: 1, height: 46 }} testID={`adjust-${j.job_id}`} />
-              </View>
-            ) : (
-              <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                <Button title="Add to Schedule" icon="calendar" onPress={() => addToSchedule(j.job_id)} style={{ flex: 1, height: 46 }} testID={`add-schedule-${j.job_id}`} />
-                <Button title="Details" variant="outline" onPress={() => router.push(`/job/${j.job_id}`)} style={{ flex: 1, height: 46 }} testID={`details-${j.job_id}`} />
-              </View>
-            )}
-          </View>
-        )) : jobs.map((j) => <JobRow key={j.job_id} job={j} onPress={() => router.push(`/job/${j.job_id}`)} />)}
-        {isCleaner && !isEmployerCleaner && tier === "free" && tab === "available" && jobs.length >= 5 ? (
-          <Card style={{ alignItems: "center", gap: spacing.sm }} testID="marketplace-upsell">
-            <Ionicons name="lock-closed" size={22} color={colors.gold} />
-            <Text style={styles.upsellTitle}>You're seeing 5 of many jobs</Text>
-            <Text style={styles.upsellSub}>Subscribe to unlock the full marketplace and Driver Mode.</Text>
-            <Button title="See plans" icon="sparkles" onPress={() => router.push("/subscription")} testID="upsell-subscribe" />
-          </Card>
+      <Header
+        title={isCleaner ? "Jobs" : "Work Hub"}
+        subtitle={isCleaner ? "Your assigned work" : "Jobs you own"}
+      />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 100 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await load();
+              setRefreshing(false);
+            }}
+          />
+        }
+      >
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {FILTERS.map((f) => {
+            const on = filter === f.key;
+            return (
+              <Pressable
+                key={f.key}
+                onPress={() => setFilter(f.key)}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 20,
+                  backgroundColor: on ? colors.brand : (colors.surfaceSecondary || "#222"),
+                  borderWidth: on ? 0 : 1,
+                  borderColor: colors.border || "#333",
+                }}
+              >
+                <Text style={{ color: on ? "#fff" : colors.onSurface, fontWeight: "600", fontSize: 13 }}>
+                  {f.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {error ? <Text style={{ color: colors.error }}>{error}</Text> : null}
+
+        {!isCleaner ? (
+          <Button title="Create Job" icon="add-circle-outline" onPress={() => router.push("/post-job")} />
         ) : null}
+
+        {filtered.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon="briefcase-outline"
+              title={filter === "all" ? "No jobs yet" : `No ${FILTERS.find((f) => f.key === filter)?.label.toLowerCase()} jobs`}
+              subtitle={isCleaner ? "Assigned jobs will show up here" : "Create a job to get started"}
+              actionLabel={!isCleaner ? "Create Job" : undefined}
+              onAction={!isCleaner ? () => router.push("/post-job") : undefined}
+            />
+          </Card>
+        ) : (
+          filtered.map((j) => (
+            <JobCard
+              key={j.job_id}
+              job={j}
+              onPress={() => router.push(`/job/${j.job_id}`)}
+            />
+          ))
+        )}
       </ScrollView>
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  outsideRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  outsideBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: colors.warning + "1A", paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.warning + "55" },
-  outsideText: { fontSize: 12, fontWeight: "700", color: colors.warning },
-  upsellTitle: { fontSize: 16, fontWeight: "800", color: colors.onSurface, textAlign: "center" },
-  upsellSub: { fontSize: 13, color: colors.muted, textAlign: "center" },
-});

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { Platform } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
@@ -23,6 +23,7 @@ type User = {
   experience_summary?: string;
   portfolio?: string[];
   availability?: string[];
+  availability_schedule?: any;
   profile_complete?: boolean;
   completed_count?: number;
   theme_accent?: string;
@@ -39,31 +40,80 @@ type AuthCtx = {
   loginWithGoogle: (role?: string) => Promise<void>;
   loginAsGuest: () => Promise<void>;
   isGuest: boolean;
+  guestEnabled: boolean;
+  oauthEnabled: boolean;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setUser: (u: User) => void;
 };
 
-const Ctx = createContext<AuthCtx>(null as any);
-export const useAuth = () => useContext(Ctx);
+const Ctx = createContext<AuthCtx | null>(null);
+export const useAuth = (): AuthCtx => {
+  const v = useContext(Ctx);
+  if (!v) {
+    // Safe stub prevents white-screen if a child mounts outside the provider during web hydration.
+    return {
+      user: null,
+      loading: true,
+      login: async () => {},
+      register: async () => {},
+      loginWithGoogle: async () => {},
+      loginAsGuest: async () => {},
+      isGuest: false,
+      guestEnabled: false,
+      oauthEnabled: false,
+      logout: async () => {},
+      refresh: async () => {},
+      setUser: () => {},
+    };
+  }
+  return v;
+};
+
+const guestEnabled = (process.env.EXPO_PUBLIC_ALLOW_GUEST_LOGIN || "false").toLowerCase() === "true";
+const oauthEnabled = (process.env.EXPO_PUBLIC_ALLOW_EMERGENT_OAUTH || "false").toLowerCase() === "true";
+/** Hard cap so splash/index never wait forever if SecureStore or network stalls. */
+const AUTH_BOOT_MAX_MS = 10000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); },
+    );
+  });
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
-  const { setAccent } = useTheme();
+  const { setAccent, refreshTheme } = useTheme();
+  const booted = useRef(false);
   useEffect(() => { setAccent(user?.theme_accent); }, [user?.theme_accent]);
+  useEffect(() => { if (user) { refreshTheme().catch(() => {}); } }, [user?.user_id]);
 
   const refresh = useCallback(async () => {
-    const token = await getToken();
-    if (!token) { setUser(null); setIsGuest(false); setLoading(false); return; }
     try {
-      const res = await api.get("/auth/me");
-      setUser(res.user);
-      setIsGuest((await getGuestFlag()) === "1");
+      const token = await withTimeout(getToken(), 3000, "getToken");
+      if (!token) {
+        setUser(null);
+        setIsGuest(false);
+        return;
+      }
+      try {
+        const res = await api.get("/auth/me", { timeoutMs: 8000 });
+        setUser(res.user);
+        setIsGuest((await getGuestFlag()) === "1");
+      } catch {
+        // Unreachable / invalid session → clear and continue to auth screen.
+        await clearToken();
+        await clearGuestFlag();
+        setUser(null);
+        setIsGuest(false);
+      }
     } catch {
-      await clearToken();
-      await clearGuestFlag();
       setUser(null);
       setIsGuest(false);
     } finally {
@@ -71,7 +121,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    refresh();
+    // Absolute failsafe: never leave loading=true past AUTH_BOOT_MAX_MS.
+    const failsafe = setTimeout(() => setLoading(false), AUTH_BOOT_MAX_MS);
+    return () => clearTimeout(failsafe);
+  }, [refresh]);
 
   const login = async (email: string, password: string) => {
     const res = await api.post("/auth/login", { email, password });
@@ -90,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginWithGoogle = async (role?: string) => {
+    if (!oauthEnabled) throw new Error("Demo OAuth is disabled. Configure real OAuth or set EXPO_PUBLIC_ALLOW_EMERGENT_OAUTH=true");
     const redirectUrl =
       Platform.OS === "web" ? window.location.origin + "/" : Linking.createURL("auth");
     const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
@@ -120,6 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginAsGuest = async () => {
+    if (!guestEnabled) throw new Error("Guest/demo login is disabled");
     const res = await api.post("/auth/guest", {});
     await setToken(res.token);
     await setGuestFlag();
@@ -128,7 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, loading, login, register, loginWithGoogle, loginAsGuest, isGuest, logout, refresh, setUser }}>
+    <Ctx.Provider value={{ user, loading, login, register, loginWithGoogle, loginAsGuest, isGuest, guestEnabled, oauthEnabled, logout, refresh, setUser }}>
       {children}
     </Ctx.Provider>
   );

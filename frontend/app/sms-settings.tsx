@@ -1,108 +1,100 @@
+
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
-import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { View, Text, ScrollView } from "react-native";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
-import { Screen, Header, Card, Button, Input, colors, spacing, radius } from "@/src/components/UI";
+import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-export default function SmsSettings() {
+export default function CleanOpsScreen() {
   const router = useRouter();
-  const [status, setStatus] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [testTo, setTestTo] = useState("");
-  const [sending, setSending] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const { user, logout } = useAuth();
+  const params = useLocalSearchParams();
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState("");
+  const screen = "sms-settings";
 
-  const load = async () => {
-    try { setStatus(await api.get("/twilio/status")); } catch {}
-    finally { setLoading(false); }
-  };
-  useEffect(() => { load(); }, []);
-
-  const sendTest = async () => {
-    if (!testTo.trim()) return;
-    setSending(true); setResult(null);
-    try {
-      await api.post("/twilio/test", { to: testTo.trim() });
-      setResult({ ok: true, msg: "Test message sent! Check the phone." });
-    } catch (e: any) {
-      setResult({ ok: false, msg: e.message });
-    } finally { setSending(false); }
-  };
-
-  const configured = status?.configured;
+  useEffect(() => {
+    (async () => {
+      try {
+        if (screen === "profile") setData(user);
+        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
+        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
+        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
+        else if (screen === "clients") setData(await api.get("/clients"));
+        else if (screen === "teams") setData(await api.get("/teams/mine"));
+        else if (screen === "operations") setData(await api.get("/metrics"));
+        else if (screen === "reconcile") setData(await api.get("/reconcile"));
+        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
+        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
+        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
+        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
+        else if (screen === "onboarding") setData(await api.get("/onboarding"));
+        else if (screen === "live-map") setData(await api.get("/fleet/live"));
+        else if (screen === "driver") setData(await api.get("/driver/earnings"));
+        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
+        else if (screen === "availability") setData({ availability: user?.availability });
+        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
+        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
+        else if (screen === "feedback") setData({ token: params.token });
+        else if (screen === "appearance") setData({ company_color: user?.company_color });
+      } catch (e: any) { setMsg(e.message); }
+    })();
+  }, [user, params.id, params.token]);
 
   return (
     <Screen>
-      <Header title="Text Notifications" subtitle="Twilio SMS" onBack={() => router.back()} />
-      {loading ? (
-        <ActivityIndicator color={colors.brand} style={{ marginTop: 40 }} />
-      ) : (
-        <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 60, gap: spacing.md }}>
-          <Card style={{ gap: spacing.sm }}>
-            <View style={styles.statusRow}>
-              <Ionicons name={configured ? "checkmark-circle" : "alert-circle"} size={26} color={configured ? colors.success : colors.gold} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.title}>{configured ? "SMS is live" : "SMS not fully configured"}</Text>
-                <Text style={styles.hint}>{configured ? `Sending from ${status?.from_number}` : "Add your Twilio Auth Token & phone number to start texting."}</Text>
-              </View>
-            </View>
-            <View style={styles.checks}>
-              <CheckLine label="Account SID" ok={status?.has_account_sid} />
-              <CheckLine label="Auth Token" ok={status?.has_auth_token} />
-              <CheckLine label="From phone number" ok={status?.has_from_number} />
-            </View>
-          </Card>
-
-          <Card style={{ gap: spacing.xs }}>
-            <Text style={styles.title}>What gets texted</Text>
-            <Bullet text="Clients get a text when their cleaner taps 'On My Way' (needs client phone on the job)." />
-            <Bullet text="Clients get a feedback-survey text when the job is completed." />
-            <Bullet text="Cleaners get a reminder the day before a clean, and an alert if they miss a start time." />
-          </Card>
-
-          <Card style={{ gap: spacing.sm }}>
-            <Text style={styles.title}>Send a test message</Text>
-            <Input label="To (phone number)" value={testTo} onChangeText={setTestTo} keyboardType="phone-pad" placeholder="+1 555 123 4567" testID="sms-test-to" />
-            <Button title="Send Test SMS" icon="paper-plane-outline" onPress={sendTest} loading={sending} testID="sms-test-send" />
-            {result && (
-              <Text style={[styles.result, { color: result.ok ? colors.success : colors.error }]}>{result.msg}</Text>
-            )}
-          </Card>
-
-          {!configured && (
-            <Card style={{ gap: spacing.xs, backgroundColor: colors.sage + "55" }}>
-              <Text style={styles.title}>How to finish setup</Text>
-              <Bullet text="Buy a phone number in your Twilio console (Phone Numbers → Buy a number)." />
-              <Bullet text="Copy your Auth Token and the number into the backend .env (TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER), then restart." />
-              <Bullet text="Trial accounts can only text verified numbers — upgrade to text any client." />
-            </Card>
-          )}
-        </ScrollView>
-      )}
+      <Header title={screen} onBack={() => router.back()} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+        <Card>
+          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
+          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+        </Card>
+        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
+        {screen === "subscription" ? (
+          <Button title="Open Stripe customer portal" onPress={async () => {
+            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
+            catch (e: any) { setMsg(e.message); }
+          }} />
+        ) : null}
+        {screen === "job" && params.id ? (
+          <>
+            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
+            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
+            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
+          </>
+        ) : null}
+        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
+        {screen === "operations" ? (
+          <Button title="Day PDF" onPress={async () => {
+            const d = new Date().toISOString().slice(0, 10);
+            setMsg(`GET /api/reports/day.pdf?date=${d}`);
+          }} />
+        ) : null}
+      </ScrollView>
     </Screen>
   );
 }
 
-const CheckLine = ({ label, ok }: any) => (
-  <View style={styles.checkLine}>
-    <Ionicons name={ok ? "checkmark-circle" : "ellipse-outline"} size={18} color={ok ? colors.success : colors.muted} />
-    <Text style={[styles.checkText, !ok && { color: colors.muted }]}>{label}</Text>
-  </View>
-);
-const Bullet = ({ text }: any) => (
-  <View style={styles.bullet}><Text style={styles.dot}>•</Text><Text style={styles.bulletText}>{text}</Text></View>
-);
-
-const styles = StyleSheet.create({
-  statusRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  title: { fontSize: 16, fontWeight: "700", color: colors.onSurface },
-  hint: { fontSize: 12.5, color: colors.muted },
-  checks: { gap: 6, marginTop: spacing.xs },
-  checkLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-  checkText: { fontSize: 14, fontWeight: "600", color: colors.onSurface },
-  bullet: { flexDirection: "row", gap: 6, paddingVertical: 2 },
-  dot: { fontSize: 14, color: colors.brand },
-  bulletText: { flex: 1, fontSize: 13, color: colors.onSurface, lineHeight: 19 },
-  result: { fontSize: 13, fontWeight: "700" },
-});
+function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
+  const [title, setTitle] = useState("Standard clean");
+  const [address, setAddress] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Input label="Title" value={title} onChangeText={setTitle} />
+      <Input label="Address" value={address} onChangeText={setAddress} />
+      <Input label="Date" value={date} onChangeText={setDate} />
+      <Button title="Create job" onPress={async () => {
+        const j = await api.post("/jobs", {
+          title, address, date, clean_type: "standard",
+          start_window_from: "09:00", start_window_to: "11:00",
+          estimated_duration: 2, pay_rate: 30, client_name: "",
+          client_notes: "", manager_notes: "", required_qualifications: [],
+        });
+        onDone(j.job_id);
+      }} />
+    </View>
+  );
+}

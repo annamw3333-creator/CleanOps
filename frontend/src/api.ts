@@ -3,6 +3,8 @@ import { storage } from "@/src/utils/storage";
 const BASE = (process.env.EXPO_PUBLIC_BACKEND_URL || "http://localhost:8000").replace(/\/$/, "");
 const TOKEN_KEY = "aa_token";
 const GUEST_KEY = "aa_guest";
+/** Default network timeout so auth/bootstrap never hangs forever on unreachable hosts. */
+const DEFAULT_TIMEOUT_MS = 8000;
 
 export async function getToken() {
   return storage.secureGet<string>(TOKEN_KEY, "");
@@ -23,24 +25,49 @@ export async function clearGuestFlag() {
   return storage.secureRemove(GUEST_KEY);
 }
 
+export function getBackendBaseUrl() {
+  return BASE;
+}
+
 async function request(path: string, options: any = {}) {
   const token = await getToken();
   const headers: any = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`${BASE}/api${path}`, { ...options, headers });
-  const text = await res.text();
-  let data: any = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  if (!res.ok) {
-    const detail = (data && data.detail) || `Request failed (${res.status})`;
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+
+  const timeoutMs = typeof options.timeoutMs === "number" ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+  const { timeoutMs: _t, ...fetchOpts } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(`${BASE}/api${path}`, {
+      ...fetchOpts,
+      headers,
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let data: any = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!res.ok) {
+      const detail = (data && data.detail) || `Request failed (${res.status})`;
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return data;
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      throw new Error(`Request timed out after ${timeoutMs}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  return data;
 }
 
 export const api = {
-  get: (p: string) => request(p),
-  post: (p: string, body?: any) => request(p, { method: "POST", body: JSON.stringify(body || {}) }),
-  put: (p: string, body?: any) => request(p, { method: "PUT", body: JSON.stringify(body || {}) }),
-  del: (p: string) => request(p, { method: "DELETE" }),
+  get: (p: string, opts?: any) => request(p, opts),
+  post: (p: string, body?: any, opts?: any) =>
+    request(p, { ...opts, method: "POST", body: JSON.stringify(body || {}) }),
+  put: (p: string, body?: any, opts?: any) =>
+    request(p, { ...opts, method: "PUT", body: JSON.stringify(body || {}) }),
+  del: (p: string, opts?: any) => request(p, { ...opts, method: "DELETE" }),
 };

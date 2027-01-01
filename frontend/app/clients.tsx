@@ -1,143 +1,100 @@
-import React, { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable, Modal, RefreshControl } from "react-native";
-import { useRouter, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+
+import React, { useEffect, useState } from "react";
+import { View, Text, ScrollView } from "react-native";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
-import { Screen, Header, Card, Button, Input, EmptyState, colors, spacing, radius } from "@/src/components/UI";
+import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-const FREQ_COLORS: Record<string, string> = {
-  Weekly: colors.sageDeep,
-  "Bi-weekly": colors.brand,
-  Monthly: colors.gold,
-  Occasional: colors.borderStrong,
-  "One-time": colors.muted,
-  Recurring: colors.brand,
-};
-
-export default function Clients() {
-  const { user } = useAuth();
+export default function CleanOpsScreen() {
   const router = useRouter();
-  const isCleaner = user?.role === "cleaner";
-  const [clients, setClients] = useState<any[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
-  const [edit, setEdit] = useState<any>(null);
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { user, logout } = useAuth();
+  const params = useLocalSearchParams();
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState("");
+  const screen = "clients";
 
-  const load = useCallback(async () => {
-    try { setClients(await api.get("/clients")); } catch {}
-  }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
-  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
-
-  const openEdit = (c: any) => {
-    setEdit(c); setPhone(c.phone || ""); setEmail(c.email || ""); setNotes(c.notes || "");
-  };
-  const save = async () => {
-    setBusy(true);
-    try {
-      await api.put("/clients/notes", { key: edit.key, phone, email, notes });
-      setEdit(null);
-      await load();
-    } catch {} finally { setBusy(false); }
-  };
+  useEffect(() => {
+    (async () => {
+      try {
+        if (screen === "profile") setData(user);
+        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
+        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
+        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
+        else if (screen === "clients") setData(await api.get("/clients"));
+        else if (screen === "teams") setData(await api.get("/teams/mine"));
+        else if (screen === "operations") setData(await api.get("/metrics"));
+        else if (screen === "reconcile") setData(await api.get("/reconcile"));
+        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
+        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
+        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
+        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
+        else if (screen === "onboarding") setData(await api.get("/onboarding"));
+        else if (screen === "live-map") setData(await api.get("/fleet/live"));
+        else if (screen === "driver") setData(await api.get("/driver/earnings"));
+        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
+        else if (screen === "availability") setData({ availability: user?.availability });
+        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
+        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
+        else if (screen === "feedback") setData({ token: params.token });
+        else if (screen === "appearance") setData({ company_color: user?.company_color });
+      } catch (e: any) { setMsg(e.message); }
+    })();
+  }, [user, params.id, params.token]);
 
   return (
     <Screen>
-      <Header title="Client List" subtitle={isCleaner ? "Companies you've worked with" : "People you serve"} onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 100, gap: spacing.md }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        {clients.length === 0 ? (
-          <Card><EmptyState icon="people-outline" title="No clients yet"
-            subtitle={isCleaner ? "Clients appear after you're assigned jobs." : "Post jobs and your clients will appear here."} /></Card>
-        ) : clients.map((c) => (
-          <Card key={c.key} testID={`client-${c.key}`} style={{ gap: spacing.sm }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              <View style={[styles.icon, { backgroundColor: c.is_company ? colors.surfaceInverse : colors.sage }]}>
-                <Ionicons name={c.is_company ? "business" : "person"} size={20} color={c.is_company ? colors.gold : colors.brand} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name}>{c.name}</Text>
-                <Text style={styles.meta}>{c.job_count} job{c.job_count === 1 ? "" : "s"} · {c.completed} completed</Text>
-              </View>
-              <View style={[styles.freq, { backgroundColor: (FREQ_COLORS[c.frequency] || colors.muted) + "22", borderColor: FREQ_COLORS[c.frequency] || colors.muted }]}>
-                <Text style={[styles.freqText, { color: FREQ_COLORS[c.frequency] || colors.muted }]}>{c.frequency}</Text>
-              </View>
-            </View>
-
-            <View style={styles.divider} />
-
-            <Row icon="sparkles-outline" label="Clean type" value={`${c.clean_type} clean`} />
-            {c.member_since ? <Row icon="calendar-outline" label="Client since" value={fmtDate(c.member_since)} /> : null}
-            {c.addresses?.length ? <Row icon="location-outline" label="Address" value={c.addresses[0] + (c.addresses.length > 1 ? ` (+${c.addresses.length - 1})` : "")} /> : null}
-            {!isCleaner && c.cleaners?.length ? <Row icon="people-outline" label="Cleaners" value={c.cleaners.join(", ")} /> : null}
-            {c.phone ? <Row icon="call-outline" label="Phone" value={c.phone} /> : null}
-            {c.email ? <Row icon="mail-outline" label="Email" value={c.email} /> : null}
-            {c.notes ? (
-              <View style={styles.notesBox}>
-                <Text style={styles.notesText}>{c.notes}</Text>
-              </View>
-            ) : null}
-
-            <Pressable onPress={() => openEdit(c)} style={styles.editBtn} testID={`edit-client-${c.key}`}>
-              <Ionicons name="create-outline" size={16} color={colors.brand} />
-              <Text style={styles.editText}>{c.phone || c.email || c.notes ? "Edit contact & notes" : "Add contact & notes"}</Text>
-            </Pressable>
-          </Card>
-        ))}
+      <Header title={screen} onBack={() => router.back()} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+        <Card>
+          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
+          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+        </Card>
+        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
+        {screen === "subscription" ? (
+          <Button title="Open Stripe customer portal" onPress={async () => {
+            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
+            catch (e: any) { setMsg(e.message); }
+          }} />
+        ) : null}
+        {screen === "job" && params.id ? (
+          <>
+            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
+            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
+            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
+          </>
+        ) : null}
+        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
+        {screen === "operations" ? (
+          <Button title="Day PDF" onPress={async () => {
+            const d = new Date().toISOString().slice(0, 10);
+            setMsg(`GET /api/reports/day.pdf?date=${d}`);
+          }} />
+        ) : null}
       </ScrollView>
-
-      <Modal visible={!!edit} animationType="slide" transparent onRequestClose={() => setEdit(null)}>
-        <View style={styles.bg}><View style={styles.sheet}>
-          <View style={styles.sheetHead}>
-            <Text style={styles.sheetTitle} numberOfLines={1}>{edit?.name}</Text>
-            <Pressable onPress={() => setEdit(null)} hitSlop={10}><Ionicons name="close" size={24} color={colors.onSurface} /></Pressable>
-          </View>
-          <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl }}>
-            <Input label="Phone" value={phone} onChangeText={setPhone} placeholder="(403) 555-0199" keyboardType="phone-pad" testID="client-phone" />
-            <Input label="Email" value={email} onChangeText={setEmail} placeholder="client@email.com" keyboardType="email-address" autoCapitalize="none" testID="client-email" />
-            <Input label="Notes" value={notes} onChangeText={setNotes} multiline placeholder="Gate code, pets, key location, preferences..." testID="client-notes" />
-            <Button title="Save" onPress={save} loading={busy} testID="client-save" />
-          </ScrollView>
-        </View></View>
-      </Modal>
     </Screen>
   );
 }
 
-function Row({ icon, label, value }: { icon: any; label: string; value: string }) {
+function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
+  const [title, setTitle] = useState("Standard clean");
+  const [address, setAddress] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   return (
-    <View style={styles.row}>
-      <Ionicons name={icon} size={15} color={colors.muted} />
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue} numberOfLines={2}>{value}</Text>
+    <View style={{ gap: spacing.md }}>
+      <Input label="Title" value={title} onChangeText={setTitle} />
+      <Input label="Address" value={address} onChangeText={setAddress} />
+      <Input label="Date" value={date} onChangeText={setDate} />
+      <Button title="Create job" onPress={async () => {
+        const j = await api.post("/jobs", {
+          title, address, date, clean_type: "standard",
+          start_window_from: "09:00", start_window_to: "11:00",
+          estimated_duration: 2, pay_rate: 30, client_name: "",
+          client_notes: "", manager_notes: "", required_qualifications: [],
+        });
+        onDone(j.job_id);
+      }} />
     </View>
   );
 }
-
-function fmtDate(iso: string) {
-  try { return new Date(iso).toLocaleDateString(undefined, { month: "short", year: "numeric" }); } catch { return iso; }
-}
-
-const styles = StyleSheet.create({
-  icon: { width: 42, height: 42, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  name: { fontSize: 16, fontWeight: "800", color: colors.onSurface, textTransform: "capitalize" },
-  meta: { fontSize: 12.5, color: colors.muted, marginTop: 2 },
-  freq: { paddingVertical: 4, paddingHorizontal: 10, borderRadius: radius.pill, borderWidth: 1 },
-  freqText: { fontSize: 11, fontWeight: "800" },
-  divider: { height: 1, backgroundColor: colors.divider, marginVertical: 2 },
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  rowLabel: { fontSize: 13, color: colors.muted, width: 92 },
-  rowValue: { fontSize: 13.5, color: colors.onSurface, fontWeight: "600", flex: 1, textTransform: "capitalize" },
-  notesBox: { backgroundColor: colors.surfaceTertiary, borderRadius: radius.md, padding: spacing.md, marginTop: 4 },
-  notesText: { fontSize: 13, color: colors.onSurface, lineHeight: 19 },
-  editBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.sm },
-  editText: { fontSize: 13, fontWeight: "700", color: colors.brand },
-  bg: { flex: 1, backgroundColor: "#0008", justifyContent: "flex-end" },
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: spacing.lg, paddingBottom: spacing["2xl"], maxHeight: "88%" },
-  sheetHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: spacing.md },
-  sheetTitle: { fontSize: 19, fontWeight: "800", color: colors.onSurface, flex: 1, textTransform: "capitalize" },
-});

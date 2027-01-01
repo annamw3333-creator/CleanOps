@@ -1,71 +1,100 @@
+
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl } from "react-native";
-import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { View, Text, ScrollView } from "react-native";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
-import { Screen, Header, Card, colors, spacing, radius } from "@/src/components/UI";
+import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-const META: Record<string, { icon: any; color: string; label: string }> = {
-  login: { icon: "log-in-outline", color: colors.success, label: "Signed in" },
-  login_failed: { icon: "warning-outline", color: colors.error, label: "Failed sign-in" },
-  register: { icon: "person-add-outline", color: colors.brand, label: "Account created" },
-  subscription_change: { icon: "card-outline", color: colors.gold, label: "Plan changed" },
-  create_cleaner: { icon: "people-outline", color: colors.brand, label: "Cleaner added" },
-  job_delete: { icon: "trash-outline", color: colors.error, label: "Job deleted" },
-};
-
-function fmt(ts: string) {
-  try { return new Date(ts).toLocaleString(); } catch { return ts; }
-}
-
-export default function AuditLog() {
+export default function CleanOpsScreen() {
   const router = useRouter();
-  const [rows, setRows] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const { user, logout } = useAuth();
+  const params = useLocalSearchParams();
+  const [data, setData] = useState<any>(null);
+  const [msg, setMsg] = useState("");
+  const screen = "audit-log";
 
-  const load = async () => {
-    try { setRows(await api.get("/audit-log")); } catch {}
-    finally { setLoading(false); setRefreshing(false); }
-  };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    (async () => {
+      try {
+        if (screen === "profile") setData(user);
+        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
+        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
+        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
+        else if (screen === "clients") setData(await api.get("/clients"));
+        else if (screen === "teams") setData(await api.get("/teams/mine"));
+        else if (screen === "operations") setData(await api.get("/metrics"));
+        else if (screen === "reconcile") setData(await api.get("/reconcile"));
+        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
+        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
+        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
+        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
+        else if (screen === "onboarding") setData(await api.get("/onboarding"));
+        else if (screen === "live-map") setData(await api.get("/fleet/live"));
+        else if (screen === "driver") setData(await api.get("/driver/earnings"));
+        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
+        else if (screen === "availability") setData({ availability: user?.availability });
+        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
+        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
+        else if (screen === "feedback") setData({ token: params.token });
+        else if (screen === "appearance") setData({ company_color: user?.company_color });
+      } catch (e: any) { setMsg(e.message); }
+    })();
+  }, [user, params.id, params.token]);
 
   return (
     <Screen>
-      <Header title="Security Log" subtitle="Recent account activity" onBack={() => router.back()} />
-      {loading ? (
-        <ActivityIndicator color={colors.brand} style={{ marginTop: 40 }} />
-      ) : (
-        <ScrollView
-          contentContainerStyle={{ padding: spacing.lg, paddingBottom: 60, gap: spacing.sm }}
-          refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brand} onRefresh={() => { setRefreshing(true); load(); }} />}>
-          {rows.length === 0 ? (
-            <Text style={styles.empty}>No activity yet.</Text>
-          ) : rows.map((r) => {
-            const m = META[r.action] || { icon: "ellipse-outline", color: colors.muted, label: r.action };
-            return (
-              <Card key={r.audit_id} style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-                <View style={[styles.iconWrap, { backgroundColor: m.color + "22" }]}>
-                  <Ionicons name={m.icon} size={18} color={m.color} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>{m.label}{r.detail ? ` · ${r.detail}` : ""}</Text>
-                  <Text style={styles.meta}>{r.actor_email || "unknown"} · {r.ip}</Text>
-                </View>
-                <Text style={styles.time}>{fmt(r.created_at)}</Text>
-              </Card>
-            );
-          })}
-        </ScrollView>
-      )}
+      <Header title={screen} onBack={() => router.back()} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+        <Card>
+          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
+          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+        </Card>
+        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
+        {screen === "subscription" ? (
+          <Button title="Open Stripe customer portal" onPress={async () => {
+            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
+            catch (e: any) { setMsg(e.message); }
+          }} />
+        ) : null}
+        {screen === "job" && params.id ? (
+          <>
+            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
+            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
+            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
+          </>
+        ) : null}
+        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
+        {screen === "operations" ? (
+          <Button title="Day PDF" onPress={async () => {
+            const d = new Date().toISOString().slice(0, 10);
+            setMsg(`GET /api/reports/day.pdf?date=${d}`);
+          }} />
+        ) : null}
+      </ScrollView>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  iconWrap: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 14, fontWeight: "700", color: colors.onSurface },
-  meta: { fontSize: 11.5, color: colors.muted, marginTop: 1 },
-  time: { fontSize: 11, color: colors.muted, maxWidth: 96, textAlign: "right" },
-  empty: { textAlign: "center", color: colors.muted, marginTop: 40 },
-});
+function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
+  const [title, setTitle] = useState("Standard clean");
+  const [address, setAddress] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Input label="Title" value={title} onChangeText={setTitle} />
+      <Input label="Address" value={address} onChangeText={setAddress} />
+      <Input label="Date" value={date} onChangeText={setDate} />
+      <Button title="Create job" onPress={async () => {
+        const j = await api.post("/jobs", {
+          title, address, date, clean_type: "standard",
+          start_window_from: "09:00", start_window_to: "11:00",
+          estimated_duration: 2, pay_rate: 30, client_name: "",
+          client_notes: "", manager_notes: "", required_qualifications: [],
+        });
+        onDone(j.job_id);
+      }} />
+    </View>
+  );
+}

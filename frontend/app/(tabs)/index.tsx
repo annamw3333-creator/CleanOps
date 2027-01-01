@@ -1,14 +1,192 @@
 import React, { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, RefreshControl, Pressable } from "react-native";
-import { useRouter } from "expo-router";
-import { useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { Image } from "expo-image";
+import {
+  Text, ScrollView, RefreshControl, View, TextInput, Pressable, Modal,
+} from "react-native";
+import { useRouter, useFocusEffect } from "expo-router";
 import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
-import { Screen, Header, Card, Button, StatusPill, EmptyState, Avatar, AdBanner, colors, spacing, radius } from "@/src/components/UI";
+import {
+  Screen, Header, Card, Button, StatusPill, EmptyState, AdBanner, colors, spacing,
+} from "@/src/components/UI";
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export function JobRow({ job, onPress }: { job: any; onPress: () => void }) {
+  return (
+    <Card onPress={onPress} style={{ gap: spacing.sm, borderLeftWidth: 4, borderLeftColor: colors.brand }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: colors.onSurface, flex: 1 }}>{job.title}</Text>
+        <StatusPill status={job.status} small />
+      </View>
+      <Text style={{ color: colors.muted }}>{job.address}</Text>
+      <Text style={{ color: colors.muted }}>
+        {job.date} · {job.start_window_from || job.start_window_from}–{job.start_window_to || job.start_window_to}
+      </Text>
+    </Card>
+  );
+}
+
+function ShoutOutsSection({ user }: { user: any }) {
+  const [items, setItems] = useState<any[]>([]);
+  const [staff, setStaff] = useState<any[]>([]);
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState("");
+  const [tagged, setTagged] = useState<string[]>([]);
+  const [msg, setMsg] = useState("");
+  const isMgmt = [
+    "business_owner", "company_owner", "owner_cleaner", "manager", "district_manager", "admin",
+  ].includes(user?.role);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api.get("/shoutouts?limit=20");
+      setItems(r.shoutouts || []);
+    } catch (e: any) {
+      setMsg(e.message || "");
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const openCompose = async () => {
+    setOpen(true);
+    try {
+      const d = await api.get("/shoutouts/staff-directory");
+      setStaff(d.staff || []);
+    } catch { /* ignore */ }
+  };
+
+  const toggleTag = (id: string) => {
+    setTagged((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const submit = async () => {
+    if (!body.trim()) return;
+    try {
+      await api.post("/shoutouts", { body: body.trim(), tagged_user_ids: tagged, visibility: "company" });
+      setBody("");
+      setTagged([]);
+      setOpen(false);
+      setMsg("Shout out posted");
+      load();
+    } catch (e: any) {
+      setMsg(e.message);
+    }
+  };
+
+  const remove = async (id: string) => {
+    try {
+      await api.delete(`/shoutouts/${id}`);
+      load();
+    } catch (e: any) {
+      setMsg(e.message);
+    }
+  };
+
+  return (
+    <View style={{ gap: spacing.md }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={{ fontSize: 18, fontWeight: "700", color: colors.onSurface }}>Shout Outs</Text>
+        <Button title="Recognize" icon="megaphone-outline" onPress={openCompose} />
+      </View>
+      <Text style={{ color: colors.muted, fontSize: 13 }}>
+        Celebrate picking up shifts, staying late, helping a teammate or client.
+      </Text>
+      {msg ? <Text style={{ color: colors.muted, fontSize: 12 }}>{msg}</Text> : null}
+      {items.length === 0 ? (
+        <Card>
+          <EmptyState icon="heart-outline" title="No shout outs yet" subtitle="Be the first to recognize someone" />
+        </Card>
+      ) : (
+        items.map((s) => (
+          <Card key={s.shoutout_id} style={{ gap: 6 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+              <Text style={{ fontWeight: "700", color: colors.onSurface }}>{s.author_name}</Text>
+              <Text style={{ color: colors.muted, fontSize: 11 }}>
+                {s.created_at ? String(s.created_at).slice(0, 16).replace("T", " ") : ""}
+              </Text>
+            </View>
+            <Text style={{ color: colors.onSurface }}>{s.body}</Text>
+            {(s.tagged || []).length > 0 ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {(s.tagged || []).map((t: any) => (
+                  <View
+                    key={t.user_id}
+                    style={{ backgroundColor: (colors.brand || "#1A5F7A") + "22", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12 }}
+                  >
+                    <Text style={{ color: colors.brand, fontSize: 12 }}>@{t.name}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            {(isMgmt || s.author_id === user?.user_id) ? (
+              <Pressable onPress={() => remove(s.shoutout_id)}>
+                <Text style={{ color: "#c44", fontSize: 12, marginTop: 4 }}>Delete</Text>
+              </Pressable>
+            ) : null}
+          </Card>
+        ))
+      )}
+
+      <Modal visible={open} animationType="slide" transparent>
+        <View style={{ flex: 1, backgroundColor: "#000a", justifyContent: "flex-end" }}>
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              padding: spacing.lg,
+              maxHeight: "85%",
+              gap: spacing.md,
+            }}
+          >
+            <Text style={{ fontSize: 18, fontWeight: "700", color: colors.onSurface }}>New Shout Out</Text>
+            <TextInput
+              value={body}
+              onChangeText={setBody}
+              placeholder="Who went above and beyond?"
+              placeholderTextColor={colors.muted}
+              multiline
+              style={{
+                minHeight: 90,
+                borderWidth: 1,
+                borderColor: colors.border || "#333",
+                borderRadius: 10,
+                padding: 12,
+                color: colors.onSurface,
+                textAlignVertical: "top",
+              }}
+            />
+            <Text style={{ color: colors.muted, fontWeight: "600" }}>Tag teammates</Text>
+            <ScrollView style={{ maxHeight: 180 }}>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {staff.map((s) => {
+                  const on = tagged.includes(s.user_id);
+                  return (
+                    <Pressable
+                      key={s.user_id}
+                      onPress={() => toggleTag(s.user_id)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 16,
+                        backgroundColor: on ? colors.brand : (colors.surfaceSecondary || "#222"),
+                      }}
+                    >
+                      <Text style={{ color: on ? "#fff" : colors.onSurface, fontSize: 13 }}>{s.name}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Button title="Cancel" variant="outline" onPress={() => setOpen(false)} style={{ flex: 1 }} />
+              <Button title="Post" onPress={submit} style={{ flex: 1 }} disabled={!body.trim()} />
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -17,199 +195,66 @@ export default function Dashboard() {
   const [jobs, setJobs] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const isCleaner = user?.role === "cleaner";
-  const isOwner = user?.role === "company_owner" || user?.role === "owner_cleaner" || user?.role === "admin";
+  const isOwner =
+    user?.role === "company_owner" ||
+    user?.role === "owner_cleaner" ||
+    user?.role === "admin" ||
+    user?.role === "business_owner";
 
   const load = useCallback(async () => {
     try {
-      const s = await api.get("/stats");
-      setStats(s);
-      const scope = isCleaner ? "assigned" : "mine";
-      const j = await api.get(`/jobs?scope=${scope}`);
-      setJobs(j);
-    } catch {}
+      setStats(await api.get("/stats"));
+      setJobs(await api.get(`/jobs?scope=${isCleaner ? "assigned" : "mine"}`));
+    } catch { /* ignore */ }
   }, [isCleaner]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
-  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
   const upcoming = jobs.filter((j) => j.status !== "completed").slice(0, 5);
 
   return (
     <Screen>
-      <Header title={`Hi, ${user?.name?.split(" ")[0] || "there"}`} subtitle={isCleaner ? "Your work at a glance" : "Your command center"} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 100, gap: spacing.lg }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+      <Header
+        title={`Hi, ${user?.name?.split(" ")[0] || "there"}`}
+        subtitle={isCleaner ? "Your work" : "Command center"}
+      />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: 100 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await load();
+              setRefreshing(false);
+            }}
+          />
+        }
+      >
+        {user?.ads_enabled ? <AdBanner onUpgrade={() => router.push("/subscription")} /> : null}
 
-        {user?.ads_enabled && <AdBanner onUpgrade={() => router.push("/subscription")} />}
+        <ShoutOutsSection user={user} />
 
-        {(user?.role === "cleaner" || user?.role === "owner_cleaner") && (
-          <Card onPress={() => router.push("/driver")} testID="driver-card"
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.sageDeep, borderColor: colors.sageDeep }}>
-            <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: "#ffffff22", alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="car-sport-outline" size={22} color="#fff" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontWeight: "700", color: "#fff" }}>Driver Mode</Text>
-              <Text style={{ fontSize: 12.5, color: "#ffffffcc" }}>Go online & grab nearby jobs instantly</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color="#ffffffcc" />
-          </Card>
-        )}
-
-        {isCleaner ? (
-          <View style={styles.statsRow}>
-            <StatCard icon="time-outline" label="Hours" value={stats?.total_hours ?? 0} color={colors.brand} />
-            <StatCard icon="cash-outline" label="Earnings" value={`$${stats?.total_pay ?? 0}`} color={colors.sageDeep} />
-            <StatCard icon="briefcase-outline" label="Upcoming" value={stats?.upcoming ?? 0} color={colors.gold} />
-          </View>
-        ) : (
-          <View style={styles.statsRow}>
-            <StatCard icon="ellipse" label="Pending" value={stats?.pending ?? 0} color={colors.error} />
-            <StatCard icon="ellipse" label="In Progress" value={stats?.in_progress ?? 0} color={colors.gold} />
-            <StatCard icon="ellipse" label="Completed" value={stats?.completed ?? 0} color={colors.success} />
-          </View>
-        )}
-
-        {!isCleaner && (
-          <Button title="Create Job" icon="add-circle-outline" onPress={() => router.push("/post-job")} testID="post-job-button" />
-        )}
-
+        {isCleaner ? <Button title="Today's Flow" icon="sunny-outline" onPress={() => router.push("/today")} /> : null}
         {isOwner ? (
-          <Card onPress={() => router.push("/ops-hub")} testID="ops-hub-card"
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.brand, borderColor: colors.brand }}>
-            <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: "#ffffff22", alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="grid-outline" size={24} color="#fff" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 17, fontWeight: "800", color: "#fff" }}>Ops Management Tools</Text>
-              <Text style={{ fontSize: 12.5, color: "#ffffffcc" }}>Command center, map, booking form, checklists, texts & more</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={22} color="#ffffffcc" />
-          </Card>
-        ) : (
           <>
-            <Card onPress={() => router.push("/onboarding")} testID="onboarding-card" style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: colors.sage, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="school-outline" size={20} color={colors.brand} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15, fontWeight: "700", color: colors.onSurface }}>Onboarding & Training</Text>
-                <Text style={{ fontSize: 12, color: colors.muted }}>Complete SOPs & quizzes</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.muted} />
-            </Card>
-
-            <Card onPress={() => router.push("/clients")} testID="clients-card" style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: colors.sage, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="people-outline" size={20} color={colors.brand} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15, fontWeight: "700", color: colors.onSurface }}>Client List</Text>
-                <Text style={{ fontSize: 12, color: colors.muted }}>Companies, contacts & notes</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.muted} />
-            </Card>
-
-            <Card onPress={() => router.push(`/employee/${user?.user_id}`)} testID="payroll-card" style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: colors.sage, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="calculator-outline" size={20} color={colors.brand} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15, fontWeight: "700", color: colors.onSurface }}>Pay & Tax Calculator</Text>
-                <Text style={{ fontSize: 12, color: colors.muted }}>Estimate pay stubs & deductions (Canada 2026)</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.muted} />
-            </Card>
+            <Button title="Ops Hub" icon="grid-outline" onPress={() => router.push("/ops-hub")} />
+            <Button title="Schedule Board" variant="outline" onPress={() => router.push("/schedule-board")} />
+            <Button title="Insights" variant="outline" onPress={() => router.push("/insights")} />
           </>
-        )}
+        ) : null}
+        {!isCleaner ? <Button title="Create Job" icon="add-circle-outline" onPress={() => router.push("/post-job")} /> : null}
 
-        {isCleaner && (
-          <Card onPress={() => router.push("/availability")} testID="availability-card" style={{ gap: spacing.sm }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-              <Ionicons name="calendar-clear-outline" size={18} color={colors.brand} />
-              <Text style={{ fontSize: 15, fontWeight: "700", color: colors.onSurface, flex: 1 }}>My Availability</Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </View>
-            {(user?.availability || []).length === 0 ? (
-              <Text style={{ fontSize: 12.5, color: colors.error }}>Not set — tap to add the days & hours you can work.</Text>
-            ) : (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                {WEEKDAYS.filter((d) => (user?.availability || []).includes(d)).map((d) => {
-                  const s = user?.availability_schedule?.[d];
-                  const label = !s || s.mode === "all" ? `${d} · all day` : `${d} · ${(s.windows || []).length} window${(s.windows || []).length === 1 ? "" : "s"}`;
-                  return <View key={d} style={styles.availPill}><Text style={styles.availPillText}>{label}</Text></View>;
-                })}
-              </View>
-            )}
-          </Card>
-        )}
-
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-          <Text style={styles.section}>{isCleaner ? "Today's Agenda" : "Active Jobs"}</Text>
-          <Pressable onPress={() => router.push("/(tabs)/jobs")}><Text style={styles.link}>View all</Text></Pressable>
-        </View>
-
+        <Text style={{ fontSize: 18, fontWeight: "700", color: colors.onSurface }}>Active Jobs</Text>
         {upcoming.length === 0 ? (
-          <Card><EmptyState icon="calendar-outline" title="No active jobs"
-            subtitle={isCleaner ? "Go online in Driver Mode or check the map for jobs near you." : "Create your first job and your crew can get to work."}
-            actionLabel={isCleaner ? "Open Driver Mode" : "Create Job"}
-            onAction={() => router.push(isCleaner ? "/driver" : "/post-job")}
-            testID="dash-empty-cta" /></Card>
-        ) : upcoming.map((j) => <JobRow key={j.job_id} job={j} onPress={() => router.push(`/job/${j.job_id}`)} />)}
+          <Card><EmptyState icon="calendar-outline" title="No active jobs" /></Card>
+        ) : (
+          upcoming.map((j) => <JobRow key={j.job_id} job={j} onPress={() => router.push(`/job/${j.job_id}`)} />)
+        )}
+        <Text style={{ color: colors.muted }}>
+          Pending {stats?.pending ?? 0} · Active {stats?.in_progress ?? 0} · Done {stats?.completed ?? 0}
+        </Text>
       </ScrollView>
     </Screen>
   );
 }
-
-function StatCard({ icon, label, value, color }: any) {
-  return (
-    <View style={styles.statCard}>
-      <Ionicons name={icon} size={18} color={color} />
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
-  );
-}
-
-export function JobRow({ job, onPress }: { job: any; onPress: () => void }) {
-  return (
-    <Card onPress={onPress} testID={`job-card-${job.job_id}`} style={{ gap: spacing.sm, borderLeftWidth: 4, borderLeftColor: job.company_color || colors.brand }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <View style={{ flex: 1, marginRight: spacing.sm }}>
-          <Text style={styles.jobTitle}>{job.title}</Text>
-          <Text style={styles.jobMeta} numberOfLines={1}><Ionicons name="location-outline" size={12} color={colors.muted} /> {job.address}</Text>
-        </View>
-        <StatusPill status={job.status} small />
-      </View>
-      <View style={{ flexDirection: "row", gap: spacing.lg }}>
-        <Text style={styles.jobMeta}><Ionicons name="calendar-outline" size={12} color={colors.muted} /> {job.date}</Text>
-        <Text style={styles.jobMeta}><Ionicons name="time-outline" size={12} color={colors.muted} /> {job.start_window_from}–{job.start_window_to}</Text>
-      </View>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <View style={styles.typeTag}><Text style={styles.typeTagText}>{job.clean_type} clean</Text></View>
-        {job.assigned_cleaners_info?.length > 0 && (
-          <View style={{ flexDirection: "row" }}>
-            {job.assigned_cleaners_info.slice(0, 3).map((c: any, i: number) => (
-              <View key={c.user_id} style={{ marginLeft: i ? -8 : 0 }}><Avatar uri={c.avatar} name={c.name} size={26} /></View>
-            ))}
-          </View>
-        )}
-      </View>
-    </Card>
-  );
-}
-
-const styles = StyleSheet.create({
-  statsRow: { flexDirection: "row", gap: spacing.sm },
-  statCard: { flex: 1, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, padding: spacing.md, borderWidth: 1, borderColor: colors.border, gap: 4 },
-  statValue: { fontSize: 22, fontWeight: "800", color: colors.onSurface },
-  statLabel: { fontSize: 12, color: colors.muted },
-  section: { fontSize: 18, fontWeight: "700", color: colors.onSurface },
-  availPill: { backgroundColor: colors.sage, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
-  availPillText: { fontSize: 12, fontWeight: "700", color: colors.brand },
-  link: { fontSize: 14, color: colors.brand, fontWeight: "600" },
-  jobTitle: { fontSize: 16, fontWeight: "700", color: colors.onSurface },
-  jobMeta: { fontSize: 12.5, color: colors.muted },
-  typeTag: { backgroundColor: colors.sage, paddingVertical: 3, paddingHorizontal: 10, borderRadius: radius.pill },
-  typeTagText: { fontSize: 11, fontWeight: "700", color: colors.onSurface, textTransform: "capitalize" },
-});

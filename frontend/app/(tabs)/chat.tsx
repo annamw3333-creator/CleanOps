@@ -1,80 +1,93 @@
 import React, { useCallback, useState } from "react";
-import { View, Text, StyleSheet, Pressable, ScrollView, Modal } from "react-native";
+import { Text, ScrollView, RefreshControl, View } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
-import { Screen, Header, Avatar, EmptyState, Card, colors, spacing, radius } from "@/src/components/UI";
+import {
+  Screen, Header, Card, EmptyState, colors, spacing,
+} from "@/src/components/UI";
 
-export default function ChatList() {
-  const router = useRouter();
-  const [convos, setConvos] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
-  const [showNew, setShowNew] = useState(false);
+function normalizeConversations(data: any): any[] {
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.conversations)) return data.conversations;
+  return [];
+}
 
-  const load = useCallback(async () => {
-    try { setConvos(await api.get("/conversations")); } catch {}
-  }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
-
-  const openNew = async () => { try { setUsers(await api.get("/users")); setShowNew(true); } catch {} };
-  const startChat = async (uid: string) => {
-    const c = await api.post("/conversations", { participant_id: uid });
-    setShowNew(false);
-    router.push(`/chat/${c.conv_id}`);
-  };
+function ConversationCard({ convo, onPress }: { convo: any; onPress: () => void }) {
+  const title = convo.other?.name || convo.title || "Conversation";
+  const preview = convo.last_message || "No messages yet";
+  const when = convo.updated_at
+    ? String(convo.updated_at).slice(0, 16).replace("T", " ")
+    : "";
 
   return (
-    <Screen>
-      <Header title="Messages" right={
-        <Pressable onPress={openNew} style={styles.newBtn} testID="new-chat-button"><Ionicons name="create-outline" size={22} color={colors.brand} /></Pressable>
-      } />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 100, gap: spacing.sm }}>
-        {convos.length === 0 ? (
-          <Card><EmptyState icon="chatbubbles-outline" title="No conversations" subtitle="Tap the pencil to message a cleaner, client, or teammate." /></Card>
-        ) : convos.map((c) => (
-          <Pressable key={c.conv_id} onPress={() => router.push(`/chat/${c.conv_id}`)} style={styles.row} testID={`convo-${c.conv_id}`}>
-            <Avatar uri={c.other?.avatar} name={c.other?.name} size={48} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{c.other?.name || "Unknown"}</Text>
-              <Text style={styles.last} numberOfLines={1}>{c.last_message || "Say hi 👋"}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      <Modal visible={showNew} animationType="slide" transparent onRequestClose={() => setShowNew(false)}>
-        <View style={styles.modalBg}>
-          <View style={styles.modal}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>New Message</Text>
-              <Pressable onPress={() => setShowNew(false)} hitSlop={10}><Ionicons name="close" size={24} color={colors.onSurface} /></Pressable>
-            </View>
-            <ScrollView contentContainerStyle={{ gap: spacing.sm, paddingBottom: spacing.xl }}>
-              {users.map((u) => (
-                <Pressable key={u.user_id} onPress={() => startChat(u.user_id)} style={styles.row} testID={`user-${u.user_id}`}>
-                  <Avatar uri={u.avatar} name={u.name} size={42} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.name}>{u.name}</Text>
-                    <Text style={styles.last}>{u.role.replace("_", " ")}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-    </Screen>
+    <Card onPress={onPress} style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: colors.onSurface, flex: 1 }}>{title}</Text>
+        {when ? <Text style={{ color: colors.muted, fontSize: 11 }}>{when}</Text> : null}
+      </View>
+      <Text style={{ color: colors.muted }} numberOfLines={2}>{preview}</Text>
+    </Card>
   );
 }
 
-const styles = StyleSheet.create({
-  newBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sage, alignItems: "center", justifyContent: "center" },
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceSecondary, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
-  name: { fontSize: 15, fontWeight: "700", color: colors.onSurface },
-  last: { fontSize: 13, color: colors.muted, textTransform: "capitalize" },
-  modalBg: { flex: 1, backgroundColor: "#0008", justifyContent: "flex-end" },
-  modal: { backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: spacing.lg, maxHeight: "80%" },
-  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: spacing.lg },
-  modalTitle: { fontSize: 20, fontWeight: "800", color: colors.onSurface },
-});
+export default function ChatTab() {
+  const router = useRouter();
+  const [conversations, setConversations] = useState<any[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setError("");
+      const data = await api.get("/conversations");
+      setConversations(normalizeConversations(data));
+    } catch (e: any) {
+      setError(e.message || "Failed to load conversations");
+      setConversations([]);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  return (
+    <Screen>
+      <Header title="Chat" subtitle="Your conversations" />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 100 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await load();
+              setRefreshing(false);
+            }}
+          />
+        }
+      >
+        {error ? <Text style={{ color: colors.error }}>{error}</Text> : null}
+
+        {conversations.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon="chatbubbles-outline"
+              title="No conversations yet"
+              subtitle="Messages with your team will appear here"
+            />
+          </Card>
+        ) : (
+          conversations.map((c) => {
+            const id = c.conv_id || c.conversation_id || c.id;
+            return (
+              <ConversationCard
+                key={id}
+                convo={c}
+                onPress={() => router.push(`/chat/${id}`)}
+              />
+            );
+          })
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}
