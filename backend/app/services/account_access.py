@@ -3,12 +3,15 @@
 Two optional per-user fields:
 - access_expires_at (datetime, UTC): once reached, the account can no longer sign in and any
   existing session is rejected (and deleted). Absent/None = no expiry.
+- access_duration_days (number): time-boxed access that starts at the FIRST successful sign-in.
+  On that sign-in, access_expires_at is set to now + access_duration_days (only if unset), and
+  access_started_at records when it began. Later sign-ins never move the expiry.
 - must_change_password (bool): while true, the session may only call /auth/me, /auth/logout and
   /auth/change-password. Changing the password clears the flag.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import HTTPException
@@ -54,3 +57,29 @@ def assert_password_change_not_required(user: dict, path: str) -> None:
             detail={"code": "password_change_required",
                     "message": "You must change your temporary password before continuing."},
         )
+
+
+async def start_access_window_if_needed(db, user: dict) -> dict:
+    """Set access_expires_at = now + access_duration_days on the first successful sign-in (idempotent)."""
+    if not user or user.get("access_expires_at"):
+        return user
+    try:
+        days = float(user.get("access_duration_days") or 0)
+    except (TypeError, ValueError):
+        return user
+    if days <= 0:
+        return user
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(days=days)
+    res = await db.users.update_one(
+        {"user_id": user["user_id"], "$or": [{"access_expires_at": None}, {"access_expires_at": {"$exists": False}}]},
+        {"$set": {"access_expires_at": expires, "access_started_at": now}},
+    )
+    if res.modified_count:
+        user["access_expires_at"] = expires
+        user["access_started_at"] = now
+    else:  # another concurrent first login won the race; use its value
+        fresh = await db.users.find_one({"user_id": user["user_id"]})
+        if fresh:
+            return fresh
+    return user

@@ -12,7 +12,7 @@ import httpx, stripe, asyncio, resend
 from tax_data import PROVINCES, PAY_FREQUENCIES, compute_paystub, TAX_YEAR
 
 from app.services.trial_admin import process_trial_admin
-from app.services.account_access import access_expired, assert_access_not_expired, assert_password_change_not_required
+from app.services.account_access import access_expired, assert_access_not_expired, assert_password_change_not_required, start_access_window_if_needed
 from app.config import (
     ADMIN_EMAIL, ADMIN_EMAILS, SESSION_TTL_DAYS, ALLOW_GUEST_LOGIN, ALLOW_EMERGENT_OAUTH, APP_PUBLIC_URL,
     STRIPE_API_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_SUCCESS_URL, STRIPE_CANCEL_URL,
@@ -518,6 +518,7 @@ async def login(body: LoginIn, request: Request):
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"password_hash": hash_password(body.password)}})
     user = await ensure_admin(user)
     user = await process_trial_admin(db, user)
+    user = await start_access_window_if_needed(db, user)
     token = await create_session(user["user_id"])
     await audit(user, "login", request=request)
     out = with_perks(clean(dict(user)))
