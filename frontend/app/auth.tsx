@@ -34,7 +34,7 @@ export default function Auth() {
       if (mode === "setpw") {
         await api.post("/auth/set-password", { token: inviteToken, password });
         setMode("login"); setError("Password set — sign in now"); setPassword("");
-      } else if (mode === "login") { await login(email.trim(), password); router.replace("/(tabs)"); }
+      } else if (mode === "login") { const u: any = await login(email.trim(), password); router.replace(u?.must_change_password ? "/change-password" : "/(tabs)"); }
       else { await register(email.trim(), password, name.trim(), role); router.replace("/(tabs)"); }
     } catch (e: any) { setError(e.message || "Something went wrong"); }
     finally { setLoading(false); }

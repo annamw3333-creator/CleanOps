@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { Platform } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
-import { api, setToken, clearToken, getToken, getGuestFlag, setGuestFlag, clearGuestFlag } from "@/src/api";
+import { api, setToken, clearToken, getToken, getGuestFlag, setGuestFlag, clearGuestFlag, onPasswordChangeRequired } from "@/src/api";
 import { useTheme } from "@/src/ThemeContext";
 
 type User = {
@@ -30,12 +30,14 @@ type User = {
   company_color?: string;
   company_name?: string;
   company_logo?: string;
+  /** True while the account still uses a temporary password and must change it. */
+  must_change_password?: boolean;
 };
 
 type AuthCtx = {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<User | undefined>;
   register: (email: string, password: string, name: string, role: string) => Promise<void>;
   loginWithGoogle: (role?: string) => Promise<void>;
   loginAsGuest: () => Promise<void>;
@@ -45,6 +47,8 @@ type AuthCtx = {
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setUser: (u: User) => void;
+  /** Change the signed-in user's password (also completes a forced first-login change). */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 };
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -55,10 +59,11 @@ export const useAuth = (): AuthCtx => {
     return {
       user: null,
       loading: true,
-      login: async () => {},
+      login: async () => undefined,
       register: async () => {},
       loginWithGoogle: async () => {},
       loginAsGuest: async () => {},
+      changePassword: async () => {},
       isGuest: false,
       guestEnabled: false,
       oauthEnabled: false,
@@ -93,6 +98,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const booted = useRef(false);
   useEffect(() => { setAccent(user?.theme_accent); }, [user?.theme_accent]);
   useEffect(() => { if (user) { refreshTheme().catch(() => {}); } }, [user?.user_id]);
+
+  // Any API call answered with 403 password_change_required → mark the user so the app routes to the change screen.
+  useEffect(() => onPasswordChangeRequired(() => {
+    setUser((u) => (u && !u.must_change_password ? { ...u, must_change_password: true } : u));
+  }), []);
 
   const refresh = useCallback(async () => {
     try {
@@ -135,7 +145,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await setToken(res.token);
     await clearGuestFlag();
     setIsGuest(false);
-    setUser(res.user);
+    const loggedIn = { ...res.user, must_change_password: !!(res.must_change_password ?? res.user?.must_change_password) };
+    setUser(loggedIn);
+    return loggedIn;
   };
 
   const register = async (email: string, password: string, name: string, role: string) => {
@@ -169,6 +181,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(res.user);
   };
 
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const res = await api.post("/auth/change-password", { current_password: currentPassword, new_password: newPassword });
+    if (res?.user) setUser({ ...res.user, must_change_password: false });
+    else setUser((u) => (u ? { ...u, must_change_password: false } : u));
+  };
+
   const logout = async () => {
     try { await api.post("/auth/logout"); } catch {}
     await clearToken();
@@ -187,7 +205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, loading, login, register, loginWithGoogle, loginAsGuest, isGuest, guestEnabled, oauthEnabled, logout, refresh, setUser }}>
+    <Ctx.Provider value={{ user, loading, login, register, loginWithGoogle, loginAsGuest, isGuest, guestEnabled, oauthEnabled, logout, refresh, setUser, changePassword }}>
       {children}
     </Ctx.Provider>
   );

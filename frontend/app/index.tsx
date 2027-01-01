@@ -15,7 +15,7 @@ export default function Index() {
   const wantsGuest = guestEnabled && Platform.OS === "web" && typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("guest") === "1";
 
-  const go = (path: "/(tabs)" | "/auth") => {
+  const go = (path: "/(tabs)" | "/auth" | "/change-password") => {
     if (navigated.current) return;
     navigated.current = true;
     router.replace(path);
@@ -23,7 +23,7 @@ export default function Index() {
 
   useEffect(() => {
     if (loading) return;
-    if (user) { go("/(tabs)"); return; }
+    if (user) { go(user.must_change_password ? "/change-password" : "/(tabs)"); return; }
     if (wantsGuest && !guestTried) {
       setGuestTried(true);
       loginAsGuest()

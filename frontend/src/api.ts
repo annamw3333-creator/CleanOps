@@ -29,6 +29,26 @@ export function getBackendBaseUrl() {
   return BASE;
 }
 
+/** Error carrying the HTTP status and, when the backend sends an object detail, its machine code. */
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+type Listener = () => void;
+const passwordChangeListeners = new Set<Listener>();
+/** Subscribe to "password_change_required" responses (403) from any API call. Returns an unsubscribe fn. */
+export function onPasswordChangeRequired(fn: Listener) {
+  passwordChangeListeners.add(fn);
+  return () => { passwordChangeListeners.delete(fn); };
+}
+
 async function request(path: string, options: any = {}) {
   const token = await getToken();
   const headers: any = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -50,7 +70,20 @@ async function request(path: string, options: any = {}) {
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
     if (!res.ok) {
       const detail = (data && data.detail) || `Request failed (${res.status})`;
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      let message: string;
+      let code: string | undefined;
+      if (typeof detail === "string") {
+        message = detail;
+      } else if (detail && typeof detail === "object" && typeof detail.message === "string") {
+        message = detail.message;
+        code = typeof detail.code === "string" ? detail.code : undefined;
+      } else {
+        message = JSON.stringify(detail);
+      }
+      if (res.status === 403 && code === "password_change_required") {
+        passwordChangeListeners.forEach((fn) => { try { fn(); } catch {} });
+      }
+      throw new ApiError(message, res.status, code);
     }
     return data;
   } catch (err: any) {

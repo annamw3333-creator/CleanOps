@@ -9,6 +9,7 @@ import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { AuthProvider } from "@/src/AuthContext";
 import { ThemeProvider, useTheme } from "@/src/ThemeContext";
 import DemoBanner from "@/src/components/DemoBanner";
+import PasswordChangeGate from "@/src/components/PasswordChangeGate";
 import { colors } from "@/src/theme";
 
 LogBox.ignoreAllLogs(true);
@@ -56,9 +57,11 @@ function ThemedShell() {
     <View key={accent} style={{ flex: 1, backgroundColor: colors.surface }}>
       <StatusBar style="light" />
       <DemoBanner />
+      <PasswordChangeGate />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="auth" />
+        <Stack.Screen name="change-password" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="job/[id]" />
         <Stack.Screen name="chat/[id]" />
