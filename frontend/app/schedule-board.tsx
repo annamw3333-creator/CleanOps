@@ -27,7 +27,7 @@ export default function ScheduleBoard() {
         ))}
         {(data?.columns || []).map((col: any) => (
           <Card key={col.cleaner_id} style={{ gap: spacing.sm }}>
-            <Text style={{ fontWeight: "800", color: colors.onSurface }}>Cleaner {col.cleaner_id}</Text>
+            <Text style={{ fontWeight: "800", color: colors.onSurface }}>{col.cleaner_name || (col.cleaner_id === "_unassigned" ? "Unassigned" : "Cleaner")}</Text>
             {(col.jobs || []).map((j: any) => (
               <View key={j.job_id} style={styles.row}>
                 <Ionicons name="time-outline" size={16} color={colors.brand} />

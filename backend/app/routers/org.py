@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db import db
+from app.services import tenant
 from app.deps.authz import (
     assert_full_access,
     assert_can_view_private_docs,
@@ -371,6 +372,7 @@ async def checklist_override(job_id: str, body: ChecklistOverrideIn, user=Depend
     job = await db.jobs.find_one({"job_id": job_id})
     if not job:
         raise HTTPException(404, "Job not found")
+    await tenant.assert_job_in_company(db, user, job)
     checklist = job.get("checklist") or []
     found = False
     for item in checklist:

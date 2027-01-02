@@ -84,8 +84,13 @@ async def schedule_day(
                         "message": f"Only {gap}m gap but ~{drive}m drive between jobs",
                     })
                 break  # only consecutive
+        cleaner_name = "Unassigned"
+        if cid != "_unassigned":
+            cu = await db.users.find_one({"user_id": cid}, {"name": 1})
+            cleaner_name = (cu or {}).get("name") or "Cleaner"
         columns.append({
             "cleaner_id": cid,
+            "cleaner_name": cleaner_name,
             "jobs": [
                 {
                     "job_id": j.get("job_id"),

@@ -1,100 +1,146 @@
-
-import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
-import { useAuth } from "@/src/AuthContext";
+import React, { useCallback, useState } from "react";
+import { View, Text, ScrollView, RefreshControl, Pressable } from "react-native";
+import { useRouter, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
 import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-export default function CleanOpsScreen() {
-  const router = useRouter();
-  const { user, logout } = useAuth();
-  const params = useLocalSearchParams();
-  const [data, setData] = useState<any>(null);
-  const [msg, setMsg] = useState("");
-  const screen = "checklist-templates";
+const TYPES: { id: string; label: string }[] = [
+  { id: "standard", label: "Standard" },
+  { id: "deep", label: "Deep clean" },
+  { id: "airbnb", label: "Guest turnover" },
+  { id: "move_out", label: "Move-out" },
+];
 
-  useEffect(() => {
-    (async () => {
-      try {
-        if (screen === "profile") setData(user);
-        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
-        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
-        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
-        else if (screen === "clients") setData(await api.get("/clients"));
-        else if (screen === "teams") setData(await api.get("/teams/mine"));
-        else if (screen === "operations") setData(await api.get("/metrics"));
-        else if (screen === "reconcile") setData(await api.get("/reconcile"));
-        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
-        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
-        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
-        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
-        else if (screen === "onboarding") setData(await api.get("/onboarding"));
-        else if (screen === "live-map") setData(await api.get("/fleet/live"));
-        else if (screen === "driver") setData(await api.get("/driver/earnings"));
-        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
-        else if (screen === "availability") setData({ availability: user?.availability });
-        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
-        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
-        else if (screen === "feedback") setData({ token: params.token });
-        else if (screen === "appearance") setData({ company_color: user?.company_color });
-      } catch (e: any) { setMsg(e.message); }
-    })();
-  }, [user, params.id, params.token]);
+export default function ChecklistTemplatesScreen() {
+  const router = useRouter();
+  const [data, setData] = useState<Record<string, any>>({});
+  const [type, setType] = useState("standard");
+  const [tasks, setTasks] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [mandatory, setMandatory] = useState(true);
+  const [newTask, setNewTask] = useState("");
+  const [newPhoto, setNewPhoto] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  const apply = (all: Record<string, any>, t: string) => {
+    const tpl = all[t] || {};
+    setTasks([...(tpl.tasks || [])]);
+    setPhotos([...(tpl.photos || [])]);
+    setMandatory(tpl.mandatory !== false);
+  };
+
+  const load = useCallback(async () => {
+    try {
+      setError("");
+      const all = await api.get("/checklist-templates");
+      setData(all || {});
+      apply(all || {}, type);
+    } catch (e: any) {
+      setError(e?.message || "Couldn't load checklist templates");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const choose = (t: string) => { setType(t); setMsg(""); apply(data, t); };
+
+  const save = async () => {
+    setSaving(true); setMsg(""); setError("");
+    try {
+      await api.put("/checklist-templates", { clean_type: type, tasks, photos, mandatory });
+      setMsg("Template saved. New jobs of this type will use it.");
+      const all = await api.get("/checklist-templates");
+      setData(all || {});
+    } catch (e: any) {
+      setError(e?.message || "Couldn't save the template");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = async () => {
+    setSaving(true); setMsg(""); setError("");
+    try {
+      await api.del(`/checklist-templates/${type}`);
+      setMsg("Reset to the default checklist.");
+      const all = await api.get("/checklist-templates");
+      setData(all || {});
+      apply(all || {}, type);
+    } catch (e: any) {
+      setError(e?.message || "Couldn't reset the template");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const List = ({ items, setItems, icon }: { items: string[]; setItems: (v: string[]) => void; icon: any }) => (
+    <View>
+      {items.map((t, i) => (
+        <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: colors.divider }}>
+          <Ionicons name={icon} size={20} color={colors.gold} />
+          <Text style={{ flex: 1, color: colors.onSurface }}>{t}</Text>
+          <Pressable onPress={() => setItems(items.filter((_, j) => j !== i))} hitSlop={8} accessibilityLabel={"Remove " + t}>
+            <Ionicons name="trash-outline" size={18} color={colors.muted} />
+          </Pressable>
+        </View>
+      ))}
+      {!items.length ? <Text style={{ color: colors.muted, paddingVertical: 8 }}>None yet.</Text> : null}
+    </View>
+  );
 
   return (
     <Screen>
-      <Header title={screen} onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
-        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+      <Header title="Checklist Templates" subtitle="Tasks and photo proof for each clean type" onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 60 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.gold} />}
+      >
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {TYPES.map((t) => (
+            <Pressable key={t.id} onPress={() => choose(t.id)} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: type === t.id ? colors.gold : colors.surfaceSecondary, borderWidth: 1, borderColor: type === t.id ? colors.gold : colors.border }}>
+              <Text style={{ color: type === t.id ? colors.onGold : colors.onSurface, fontWeight: "700", fontSize: 13 }}>{t.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {error ? <Text style={{ color: colors.error }}>{error}</Text> : null}
+        {msg ? <Text style={{ color: colors.sage }}>{msg}</Text> : null}
+
         <Card>
-          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
-          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+            <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 16 }}>Tasks</Text>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>{data[type]?.custom ? "Custom template" : "Default template"}</Text>
+          </View>
+          <List items={tasks} setItems={setTasks} icon="checkbox-outline" />
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", marginTop: 10 }}>
+            <View style={{ flex: 1 }}><Input label="Add a task" value={newTask} onChangeText={setNewTask} placeholder="e.g. Wipe light switches" /></View>
+            <Button title="Add" variant="outline" onPress={() => { if (newTask.trim()) { setTasks([...tasks, newTask.trim()]); setNewTask(""); } }} />
+          </View>
         </Card>
-        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
-        {screen === "subscription" ? (
-          <Button title="Open Stripe customer portal" onPress={async () => {
-            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
-            catch (e: any) { setMsg(e.message); }
-          }} />
-        ) : null}
-        {screen === "job" && params.id ? (
-          <>
-            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
-            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
-            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
-          </>
-        ) : null}
-        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
-        {screen === "operations" ? (
-          <Button title="Day PDF" onPress={async () => {
-            const d = new Date().toISOString().slice(0, 10);
-            setMsg(`GET /api/reports/day.pdf?date=${d}`);
-          }} />
-        ) : null}
+
+        <Card>
+          <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 16, marginBottom: 4 }}>Required photo proof</Text>
+          <List items={photos} setItems={setPhotos} icon="camera-outline" />
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", marginTop: 10 }}>
+            <View style={{ flex: 1 }}><Input label="Add a photo requirement" value={newPhoto} onChangeText={setNewPhoto} placeholder="e.g. Finished kitchen" /></View>
+            <Button title="Add" variant="outline" onPress={() => { if (newPhoto.trim()) { setPhotos([...photos, newPhoto.trim()]); setNewPhoto(""); } }} />
+          </View>
+        </Card>
+
+        <Card onPress={() => setMandatory(!mandatory)} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Ionicons name={mandatory ? "checkbox" : "square-outline"} size={24} color={mandatory ? colors.gold : colors.muted} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.onSurface, fontWeight: "700" }}>Checklist is mandatory</Text>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>Cleaners must finish every item before completing the job.</Text>
+          </View>
+        </Card>
+
+        <Button title="Save template" variant="secondary" loading={saving} onPress={save} />
+        {data[type]?.custom ? <Button title="Reset to default" variant="outline" onPress={reset} /> : null}
       </ScrollView>
     </Screen>
-  );
-}
-
-function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
-  const [title, setTitle] = useState("Standard clean");
-  const [address, setAddress] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  return (
-    <View style={{ gap: spacing.md }}>
-      <Input label="Title" value={title} onChangeText={setTitle} />
-      <Input label="Address" value={address} onChangeText={setAddress} />
-      <Input label="Date" value={date} onChangeText={setDate} />
-      <Button title="Create job" onPress={async () => {
-        const j = await api.post("/jobs", {
-          title, address, date, clean_type: "standard",
-          start_window_from: "09:00", start_window_to: "11:00",
-          estimated_duration: 2, pay_rate: 30, client_name: "",
-          client_notes: "", manager_notes: "", required_qualifications: [],
-        });
-        onDone(j.job_id);
-      }} />
-    </View>
   );
 }

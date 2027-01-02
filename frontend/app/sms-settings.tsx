@@ -1,100 +1,81 @@
-
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View, Text, ScrollView } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
-import { useAuth } from "@/src/AuthContext";
+import { useRouter, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
+import { useAuth } from "@/src/AuthContext";
 import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-export default function CleanOpsScreen() {
+export default function SmsSettingsScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
-  const params = useLocalSearchParams();
-  const [data, setData] = useState<any>(null);
+  const { user } = useAuth() as any;
+  const [status, setStatus] = useState<any>(null);
+  const [to, setTo] = useState("");
   const [msg, setMsg] = useState("");
-  const screen = "sms-settings";
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        if (screen === "profile") setData(user);
-        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
-        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
-        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
-        else if (screen === "clients") setData(await api.get("/clients"));
-        else if (screen === "teams") setData(await api.get("/teams/mine"));
-        else if (screen === "operations") setData(await api.get("/metrics"));
-        else if (screen === "reconcile") setData(await api.get("/reconcile"));
-        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
-        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
-        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
-        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
-        else if (screen === "onboarding") setData(await api.get("/onboarding"));
-        else if (screen === "live-map") setData(await api.get("/fleet/live"));
-        else if (screen === "driver") setData(await api.get("/driver/earnings"));
-        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
-        else if (screen === "availability") setData({ availability: user?.availability });
-        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
-        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
-        else if (screen === "feedback") setData({ token: params.token });
-        else if (screen === "appearance") setData({ company_color: user?.company_color });
-      } catch (e: any) { setMsg(e.message); }
-    })();
-  }, [user, params.id, params.token]);
+  const load = useCallback(async () => {
+    try { setStatus(await api.get("/twilio/status")); }
+    catch (e: any) { setErr(e?.message || "Couldn't load SMS settings"); }
+  }, []);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const sendTest = async () => {
+    setBusy(true); setMsg(""); setErr("");
+    try {
+      await api.post("/twilio/test", { to });
+      setMsg("Test message sent.");
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't send the test message");
+    } finally { setBusy(false); }
+  };
+
+  const Row = ({ label, ok }: { label: string; ok: boolean }) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.divider }}>
+      <Ionicons name={ok ? "checkmark-circle" : "close-circle-outline"} size={20} color={ok ? colors.sageDeep : colors.muted} />
+      <Text style={{ flex: 1, color: colors.onSurface }}>{label}</Text>
+      <Text style={{ color: ok ? colors.sage : colors.muted, fontWeight: "700" }}>{ok ? "Set" : "Missing"}</Text>
+    </View>
+  );
 
   return (
     <Screen>
-      <Header title={screen} onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
-        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
+      <Header title="SMS Settings" subtitle="Text message notifications" onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 60 }}>
         <Card>
-          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
-          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 6 }}>
+            <Ionicons name={status?.configured ? "chatbubble-ellipses" : "chatbubble-ellipses-outline"} size={22} color={status?.configured ? colors.sageDeep : colors.gold} />
+            <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 16 }}>
+              {status ? (status.configured ? "SMS is connected" : "SMS is not set up yet") : "Checking SMS…"}
+            </Text>
+          </View>
+          <Text style={{ color: colors.muted, marginBottom: 6 }}>
+            {status?.configured
+              ? "Clients and cleaners can receive text updates from CleanOps."
+              : "Text messages stay off until the SMS provider is configured on the server."}
+          </Text>
+          {status ? (
+            <>
+              <Row label="Account" ok={!!status.has_account_sid} />
+              <Row label="Auth token" ok={!!status.has_auth_token} />
+              <Row label="Sending number" ok={!!status.has_from_number} />
+              {status.from_number ? (
+                <Text style={{ color: colors.muted, marginTop: 8 }}>Sending from {status.from_number}</Text>
+              ) : null}
+            </>
+          ) : null}
         </Card>
-        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
-        {screen === "subscription" ? (
-          <Button title="Open Stripe customer portal" onPress={async () => {
-            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
-            catch (e: any) { setMsg(e.message); }
-          }} />
+        {user?.role === "admin" ? (
+          <Card style={{ gap: 8 }}>
+            <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 16 }}>Send a test message</Text>
+            <Input label="Phone number" value={to} onChangeText={setTo} keyboardType="phone-pad" placeholder="e.g. +1 403 555 0100" />
+            <Button title="Send test SMS" variant="secondary" loading={busy} disabled={!to.trim()} onPress={sendTest} />
+          </Card>
         ) : null}
-        {screen === "job" && params.id ? (
-          <>
-            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
-            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
-            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
-          </>
-        ) : null}
-        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
-        {screen === "operations" ? (
-          <Button title="Day PDF" onPress={async () => {
-            const d = new Date().toISOString().slice(0, 10);
-            setMsg(`GET /api/reports/day.pdf?date=${d}`);
-          }} />
-        ) : null}
+        {msg ? <Text style={{ color: colors.sage }}>{msg}</Text> : null}
+        {err ? <Text style={{ color: colors.error }}>{err}</Text> : null}
       </ScrollView>
     </Screen>
-  );
-}
-
-function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
-  const [title, setTitle] = useState("Standard clean");
-  const [address, setAddress] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  return (
-    <View style={{ gap: spacing.md }}>
-      <Input label="Title" value={title} onChangeText={setTitle} />
-      <Input label="Address" value={address} onChangeText={setAddress} />
-      <Input label="Date" value={date} onChangeText={setDate} />
-      <Button title="Create job" onPress={async () => {
-        const j = await api.post("/jobs", {
-          title, address, date, clean_type: "standard",
-          start_window_from: "09:00", start_window_to: "11:00",
-          estimated_duration: 2, pay_rate: 30, client_name: "",
-          client_notes: "", manager_notes: "", required_qualifications: [],
-        });
-        onDone(j.job_id);
-      }} />
-    </View>
   );
 }

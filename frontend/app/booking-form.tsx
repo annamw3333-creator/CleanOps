@@ -1,100 +1,61 @@
-
-import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import React, { useState } from "react";
+import { View, Text, ScrollView, Platform } from "react-native";
+import { useRouter } from "expo-router";
 import { useAuth } from "@/src/AuthContext";
-import { api } from "@/src/api";
+import { getBackendBaseUrl } from "@/src/api";
 import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
 
-export default function CleanOpsScreen() {
+export default function BookingFormScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
-  const params = useLocalSearchParams();
-  const [data, setData] = useState<any>(null);
-  const [msg, setMsg] = useState("");
-  const screen = "booking-form";
+  const { user } = useAuth() as any;
+  const ownerId = user?.user_id || "";
+  const origin = Platform.OS === "web" && typeof window !== "undefined" ? window.location.origin : "https://app.clean0ps.com";
+  const link = ownerId ? `${origin}/book/${ownerId}` : "";
+  const embed = link ? `<iframe src="${link}" width="100%" height="720" style="border:0" title="Book a clean"></iframe>` : "";
+  const [copied, setCopied] = useState("");
+  const [preview, setPreview] = useState<any>(null);
+  const [err, setErr] = useState("");
 
-  useEffect(() => {
-    (async () => {
-      try {
-        if (screen === "profile") setData(user);
-        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
-        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
-        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
-        else if (screen === "clients") setData(await api.get("/clients"));
-        else if (screen === "teams") setData(await api.get("/teams/mine"));
-        else if (screen === "operations") setData(await api.get("/metrics"));
-        else if (screen === "reconcile") setData(await api.get("/reconcile"));
-        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
-        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
-        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
-        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
-        else if (screen === "onboarding") setData(await api.get("/onboarding"));
-        else if (screen === "live-map") setData(await api.get("/fleet/live"));
-        else if (screen === "driver") setData(await api.get("/driver/earnings"));
-        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
-        else if (screen === "availability") setData({ availability: user?.availability });
-        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
-        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
-        else if (screen === "feedback") setData({ token: params.token });
-        else if (screen === "appearance") setData({ company_color: user?.company_color });
-      } catch (e: any) { setMsg(e.message); }
-    })();
-  }, [user, params.id, params.token]);
+  const copy = async (value: string, label: string) => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard) await navigator.clipboard.writeText(value);
+      setCopied(label + " copied.");
+    } catch {
+      setCopied("Copy isn't available in this browser. Select the text instead.");
+    }
+  };
+
+  const check = async () => {
+    setErr("");
+    try {
+      const res = await fetch(`${getBackendBaseUrl()}/api/public/book/${ownerId}`);
+      if (!res.ok) throw new Error("The booking page isn't available for this account.");
+      setPreview(await res.json());
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't check the booking page");
+    }
+  };
 
   return (
     <Screen>
-      <Header title={screen} onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
-        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
-        <Card>
-          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
-          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+      <Header title="Booking Form" subtitle="Let clients request a clean online" onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 60 }}>
+        <Card style={{ gap: 8 }}>
+          <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 16 }}>Your booking link</Text>
+          <Text style={{ color: colors.muted }}>Share this link with clients. Requests arrive as new jobs for your company.</Text>
+          <Text selectable style={{ color: colors.gold }}>{link || "Sign in to see your booking link."}</Text>
+          <Button title="Copy link" variant="secondary" disabled={!link} onPress={() => copy(link, "Link")} />
+          <Button title="Check booking page" variant="outline" disabled={!ownerId} onPress={check} />
+          {preview ? <Text style={{ color: colors.sage }}>Booking page is live for {preview.owner_name}.</Text> : null}
+          {copied ? <Text style={{ color: colors.sage }}>{copied}</Text> : null}
+          {err ? <Text style={{ color: colors.error }}>{err}</Text> : null}
         </Card>
-        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
-        {screen === "subscription" ? (
-          <Button title="Open Stripe customer portal" onPress={async () => {
-            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
-            catch (e: any) { setMsg(e.message); }
-          }} />
-        ) : null}
-        {screen === "job" && params.id ? (
-          <>
-            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
-            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
-            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
-          </>
-        ) : null}
-        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
-        {screen === "operations" ? (
-          <Button title="Day PDF" onPress={async () => {
-            const d = new Date().toISOString().slice(0, 10);
-            setMsg(`GET /api/reports/day.pdf?date=${d}`);
-          }} />
-        ) : null}
+        <Card style={{ gap: 8 }}>
+          <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 16 }}>Embed on your website</Text>
+          <Text selectable style={{ color: colors.muted, fontSize: 12 }}>{embed}</Text>
+          <Button title="Copy embed code" variant="outline" disabled={!embed} onPress={() => copy(embed, "Embed code")} />
+        </Card>
       </ScrollView>
     </Screen>
-  );
-}
-
-function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
-  const [title, setTitle] = useState("Standard clean");
-  const [address, setAddress] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  return (
-    <View style={{ gap: spacing.md }}>
-      <Input label="Title" value={title} onChangeText={setTitle} />
-      <Input label="Address" value={address} onChangeText={setAddress} />
-      <Input label="Date" value={date} onChangeText={setDate} />
-      <Button title="Create job" onPress={async () => {
-        const j = await api.post("/jobs", {
-          title, address, date, clean_type: "standard",
-          start_window_from: "09:00", start_window_to: "11:00",
-          estimated_duration: 2, pay_rate: 30, client_name: "",
-          client_notes: "", manager_notes: "", required_qualifications: [],
-        });
-        onDone(j.job_id);
-      }} />
-    </View>
   );
 }

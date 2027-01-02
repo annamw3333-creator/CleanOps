@@ -1013,6 +1013,9 @@ async def list_jobs(scope: str = "available", status: Optional[str] = None, user
         q["assigned_cleaners"] = {"$size": 0}
         if is_employer_cleaner(user):
             q["poster_id"] = user["employer_id"]  # employer-onboarded cleaners only see their employer's jobs
+        elif tenant.is_company_manager(user) and user["role"] != "cleaner":
+            # Company admins/owners/managers only see their own company's unassigned jobs.
+            q.update(await tenant.company_job_filter(db, user))
     if status:
         q["status"] = status
     jobs = await db.jobs.find(q).sort("created_at", -1).to_list(300)
@@ -1593,7 +1596,8 @@ async def create_onboarding(body: OnboardingItemIn, user=Depends(get_current_use
 
 @api_router.get("/onboarding")
 async def list_onboarding(user=Depends(get_current_user)):
-    items = await db.onboarding.find().sort("created_at", 1).to_list(200)
+    owner_ids = await tenant.company_member_ids(db, user)
+    items = await db.onboarding.find({"owner_id": {"$in": owner_ids}}).sort("created_at", 1).to_list(200)
     out = []
     for it in items:
         it = clean(dict(it))

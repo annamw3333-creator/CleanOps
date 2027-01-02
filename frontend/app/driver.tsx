@@ -1,100 +1,95 @@
-
-import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
-import { useAuth } from "@/src/AuthContext";
+import React, { useCallback, useState } from "react";
+import { View, Text, ScrollView, RefreshControl, Switch } from "react-native";
+import { useRouter, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
-import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
+import { useAuth } from "@/src/AuthContext";
+import { localeOf, money, formatDate } from "@/src/locale";
+import { Screen, Header, Card, Button, EmptyState, colors, spacing } from "@/src/components/UI";
 
-export default function CleanOpsScreen() {
+export default function DriverScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
-  const params = useLocalSearchParams();
-  const [data, setData] = useState<any>(null);
-  const [msg, setMsg] = useState("");
-  const screen = "driver";
+  const { user } = useAuth() as any;
+  const locale = localeOf(user);
+  const [earn, setEarn] = useState<any>(null);
+  const [offers, setOffers] = useState<any[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
 
-  useEffect(() => {
-    (async () => {
-      try {
-        if (screen === "profile") setData(user);
-        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
-        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
-        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
-        else if (screen === "clients") setData(await api.get("/clients"));
-        else if (screen === "teams") setData(await api.get("/teams/mine"));
-        else if (screen === "operations") setData(await api.get("/metrics"));
-        else if (screen === "reconcile") setData(await api.get("/reconcile"));
-        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
-        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
-        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
-        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
-        else if (screen === "onboarding") setData(await api.get("/onboarding"));
-        else if (screen === "live-map") setData(await api.get("/fleet/live"));
-        else if (screen === "driver") setData(await api.get("/driver/earnings"));
-        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
-        else if (screen === "availability") setData({ availability: user?.availability });
-        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
-        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
-        else if (screen === "feedback") setData({ token: params.token });
-        else if (screen === "appearance") setData({ company_color: user?.company_color });
-      } catch (e: any) { setMsg(e.message); }
-    })();
-  }, [user, params.id, params.token]);
+  const load = useCallback(async () => {
+    try {
+      setErr("");
+      const [e, o] = await Promise.all([
+        api.get("/driver/earnings"),
+        api.get("/driver/offers").catch(() => []),
+      ]);
+      setEarn(e);
+      setOffers(Array.isArray(o) ? o : []);
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't load driver mode");
+    }
+  }, []);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const setOnline = async (online: boolean) => {
+    try {
+      await api.post("/driver/status", { online });
+      setEarn((prev: any) => ({ ...(prev || {}), is_online: online }));
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't update your status");
+    }
+  };
+
+  const decline = async (jobId: string) => {
+    setBusy(jobId);
+    try { await api.post(`/driver/decline/${jobId}`, {}); await load(); }
+    catch (e: any) { setErr(e?.message || "Couldn't decline that job"); }
+    finally { setBusy(""); }
+  };
 
   return (
     <Screen>
-      <Header title={screen} onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
-        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
-        <Card>
-          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
-          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
+      <Header title="Driver Mode" subtitle="Earnings and nearby job offers" onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 60 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.gold} />}
+      >
+        {err ? <Text style={{ color: colors.error }}>{err}</Text> : null}
+        <Card style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Ionicons name={earn?.is_online ? "radio-button-on" : "radio-button-off"} size={22} color={earn?.is_online ? colors.sageDeep : colors.muted} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.onSurface, fontWeight: "800" }}>{earn?.is_online ? "You're online" : "You're offline"}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>Go online to receive job offers.</Text>
+          </View>
+          <Switch value={!!earn?.is_online} onValueChange={setOnline} trackColor={{ true: colors.gold, false: colors.border }} />
         </Card>
-        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
-        {screen === "subscription" ? (
-          <Button title="Open Stripe customer portal" onPress={async () => {
-            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
-            catch (e: any) { setMsg(e.message); }
-          }} />
-        ) : null}
-        {screen === "job" && params.id ? (
-          <>
-            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
-            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
-            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
-          </>
-        ) : null}
-        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
-        {screen === "operations" ? (
-          <Button title="Day PDF" onPress={async () => {
-            const d = new Date().toISOString().slice(0, 10);
-            setMsg(`GET /api/reports/day.pdf?date=${d}`);
-          }} />
-        ) : null}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          {[["Today", earn?.today], ["This week", earn?.week], ["All time", earn?.total]].map(([label, val]: any) => (
+            <Card key={label} style={{ flexBasis: "30%", flexGrow: 1, gap: 4 }}>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>{label}</Text>
+              <Text style={{ color: colors.gold, fontWeight: "800", fontSize: 18 }}>{money(val ?? 0, locale)}</Text>
+            </Card>
+          ))}
+        </View>
+        <Text style={{ color: colors.muted }}>{earn?.jobs_today ?? 0} job{(earn?.jobs_today ?? 0) === 1 ? "" : "s"} logged today</Text>
+
+        <Text style={{ fontSize: 13, fontWeight: "800", color: colors.muted, textTransform: "uppercase" }}>Job offers</Text>
+        {offers.length === 0 ? (
+          <Card><EmptyState icon="briefcase-outline" title="No offers right now" subtitle="New jobs that match your availability will appear here." /></Card>
+        ) : offers.map((j) => (
+          <Card key={j.job_id} style={{ gap: 6 }}>
+            <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 16 }}>{j.title}</Text>
+            <Text style={{ color: colors.muted }}>{j.address}</Text>
+            <Text style={{ color: colors.muted }}>{formatDate(j.date, locale)}{j.distance_km != null ? ` · ${j.distance_km} km away` : ""}</Text>
+            <Text style={{ color: colors.gold, fontWeight: "700" }}>{money(j.est_earnings ?? 0, locale)} estimated</Text>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Button title="View job" variant="secondary" onPress={() => router.push(`/job/${j.job_id}`)} style={{ flex: 1 }} />
+              <Button title="Decline" variant="outline" loading={busy === j.job_id} onPress={() => decline(j.job_id)} style={{ flex: 1 }} />
+            </View>
+          </Card>
+        ))}
       </ScrollView>
     </Screen>
-  );
-}
-
-function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
-  const [title, setTitle] = useState("Standard clean");
-  const [address, setAddress] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  return (
-    <View style={{ gap: spacing.md }}>
-      <Input label="Title" value={title} onChangeText={setTitle} />
-      <Input label="Address" value={address} onChangeText={setAddress} />
-      <Input label="Date" value={date} onChangeText={setDate} />
-      <Button title="Create job" onPress={async () => {
-        const j = await api.post("/jobs", {
-          title, address, date, clean_type: "standard",
-          start_window_from: "09:00", start_window_to: "11:00",
-          estimated_duration: 2, pay_rate: 30, client_name: "",
-          client_notes: "", manager_notes: "", required_qualifications: [],
-        });
-        onDone(j.job_id);
-      }} />
-    </View>
   );
 }

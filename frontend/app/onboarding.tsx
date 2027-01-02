@@ -1,100 +1,130 @@
-
-import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
-import { useAuth } from "@/src/AuthContext";
+import React, { useCallback, useState } from "react";
+import { View, Text, ScrollView, RefreshControl, Pressable } from "react-native";
+import { useRouter, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
-import { Screen, Header, Card, Button, Input, colors, spacing } from "@/src/components/UI";
+import { useAuth } from "@/src/AuthContext";
+import { Screen, Header, Card, Button, Input, EmptyState, colors, spacing } from "@/src/components/UI";
 
-export default function CleanOpsScreen() {
+export default function OnboardingScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
-  const params = useLocalSearchParams();
-  const [data, setData] = useState<any>(null);
+  const { user } = useAuth() as any;
+  const isOwner = ["company_owner", "owner_cleaner", "business_owner", "admin"].includes(user?.role);
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
-  const screen = "onboarding";
+  const [open, setOpen] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, number[]>>({});
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        if (screen === "profile") setData(user);
-        else if (screen === "jobs") setData(await api.get("/jobs?scope=mine"));
-        else if (screen === "audit-log") setData(await api.get("/trust/audit"));
-        else if (screen === "subscription") setData(await api.get("/billing/founding-status"));
-        else if (screen === "clients") setData(await api.get("/clients"));
-        else if (screen === "teams") setData(await api.get("/teams/mine"));
-        else if (screen === "operations") setData(await api.get("/metrics"));
-        else if (screen === "reconcile") setData(await api.get("/reconcile"));
-        else if (screen === "sms-settings") setData(await api.get("/twilio/status"));
-        else if (screen === "checklist-templates") setData(await api.get("/checklist-templates"));
-        else if (screen === "job" && params.id) setData(await api.get(`/jobs/${params.id}`));
-        else if (screen === "employee" && params.id) setData(await api.get(`/users/${params.id}`));
-        else if (screen === "onboarding") setData(await api.get("/onboarding"));
-        else if (screen === "live-map") setData(await api.get("/fleet/live"));
-        else if (screen === "driver") setData(await api.get("/driver/earnings"));
-        else if (screen === "booking-form") setData({ owner_id: user?.user_id });
-        else if (screen === "availability") setData({ availability: user?.availability });
-        else if (screen === "chat" || screen === "chat-detail") setData(await api.get("/conversations"));
-        else if (screen === "map") setData(await api.get("/jobs?scope=available"));
-        else if (screen === "feedback") setData({ token: params.token });
-        else if (screen === "appearance") setData({ company_color: user?.company_color });
-      } catch (e: any) { setMsg(e.message); }
-    })();
-  }, [user, params.id, params.token]);
+  const load = useCallback(async () => {
+    try {
+      setErr("");
+      const data = await api.get("/onboarding");
+      setItems(Array.isArray(data) ? data : []);
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't load onboarding");
+    } finally { setLoading(false); }
+  }, []);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const complete = async (item: any) => {
+    try {
+      const res = await api.post(`/onboarding/${item.item_id}/complete`, { answers: answers[item.item_id] || [] });
+      setMsg(res?.total ? `Saved. Score ${res.score}/${res.total}.` : "Marked complete.");
+      await load();
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't save progress");
+    }
+  };
+
+  const create = async () => {
+    if (!title.trim()) return;
+    setSaving(true); setErr("");
+    try {
+      await api.post("/onboarding", { title: title.trim(), type: "document", content: content.trim(), questions: [] });
+      setTitle(""); setContent("");
+      setMsg("Onboarding item added.");
+      await load();
+    } catch (e: any) {
+      setErr(e?.message || "Couldn't add that item");
+    } finally { setSaving(false); }
+  };
+
+  const done = items.filter((i) => i.completed).length;
 
   return (
     <Screen>
-      <Header title={screen} onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
-        {msg ? <Text style={{ color: colors.error }}>{msg}</Text> : null}
-        <Card>
-          <Text style={{ color: colors.onSurface, fontWeight: "700" }}>CleanOps · {screen}</Text>
-          <Text style={{ color: colors.muted, marginTop: 8 }}>{typeof data === "string" ? data : JSON.stringify(data, null, 2)?.slice(0, 2500)}</Text>
-        </Card>
-        {screen === "profile" ? <Button title="Sign out" variant="outline" onPress={async () => { await logout(); router.replace("/auth"); }} /> : null}
-        {screen === "subscription" ? (
-          <Button title="Open Stripe customer portal" onPress={async () => {
-            try { const r = await api.post("/billing/portal", {}); setMsg(r.url || "ok"); }
-            catch (e: any) { setMsg(e.message); }
-          }} />
+      <Header title="Onboarding" subtitle={loading ? undefined : `${done} of ${items.length} complete`} onBack={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: 60 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.gold} />}
+      >
+        {err ? <Text style={{ color: colors.error }}>{err}</Text> : null}
+        {msg ? <Text style={{ color: colors.sage }}>{msg}</Text> : null}
+        {!loading && items.length === 0 ? (
+          <Card><EmptyState icon="school-outline" title="No onboarding items yet" subtitle={isOwner ? "Add a document or quiz for your cleaners." : "Your company hasn't added onboarding yet."} /></Card>
         ) : null}
-        {screen === "job" && params.id ? (
-          <>
-            <Button title="Load quality pack" onPress={() => api.get(`/jobs/${params.id}/quality`).then(setData)} />
-            <Button title="SMS thread" variant="outline" onPress={() => api.get(`/jobs/${params.id}/sms`).then(setData)} />
-            <Button title="Issue portal link" variant="outline" onPress={() => api.post(`/portal/jobs/${params.id}/token`).then(setData)} />
-          </>
-        ) : null}
-        {screen === "post-job" ? <PostJobForm onDone={(id) => router.replace(`/job/${id}`)} /> : null}
-        {screen === "operations" ? (
-          <Button title="Day PDF" onPress={async () => {
-            const d = new Date().toISOString().slice(0, 10);
-            setMsg(`GET /api/reports/day.pdf?date=${d}`);
-          }} />
+        {items.map((item) => {
+          const expanded = open === item.item_id;
+          return (
+            <Card key={item.item_id} style={{ gap: 8 }}>
+              <Pressable onPress={() => setOpen(expanded ? null : item.item_id)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <Ionicons name={item.completed ? "checkmark-circle" : item.type === "quiz" ? "help-circle-outline" : "document-text-outline"} size={24} color={item.completed ? colors.sageDeep : colors.gold} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.onSurface, fontWeight: "700", fontSize: 16 }}>{item.title}</Text>
+                  <Text style={{ color: colors.muted, fontSize: 12 }}>
+                    {item.type === "quiz" ? "Quiz" : "Document"}
+                    {item.completed ? " · Completed" : ""}
+                    {item.score != null && item.total ? ` · Score ${item.score}/${item.total}` : ""}
+                  </Text>
+                </View>
+                <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={18} color={colors.muted} />
+              </Pressable>
+              {expanded ? (
+                <View style={{ gap: 10 }}>
+                  {item.content ? <Text style={{ color: colors.onSurface, lineHeight: 21 }}>{item.content}</Text> : null}
+                  {(item.questions || []).map((q: any, qi: number) => (
+                    <View key={qi} style={{ gap: 6 }}>
+                      <Text style={{ color: colors.onSurface, fontWeight: "700" }}>{qi + 1}. {q.q}</Text>
+                      {(q.options || []).map((opt: string, oi: number) => {
+                        const picked = (answers[item.item_id] || [])[qi] === oi;
+                        return (
+                          <Pressable
+                            key={oi}
+                            onPress={() => setAnswers((prev) => {
+                              const next = [...(prev[item.item_id] || [])];
+                              next[qi] = oi;
+                              return { ...prev, [item.item_id]: next };
+                            })}
+                            style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8, borderRadius: 8, backgroundColor: picked ? colors.surfaceTertiary : "transparent" }}
+                          >
+                            <Ionicons name={picked ? "radio-button-on" : "radio-button-off"} size={18} color={picked ? colors.gold : colors.muted} />
+                            <Text style={{ color: colors.onSurface }}>{opt}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
+                  {!item.completed ? <Button title={item.type === "quiz" ? "Submit quiz" : "Mark as read"} variant="secondary" onPress={() => complete(item)} /> : null}
+                </View>
+              ) : null}
+            </Card>
+          );
+        })}
+        {isOwner ? (
+          <Card style={{ gap: 8 }}>
+            <Text style={{ color: colors.onSurface, fontWeight: "800", fontSize: 16 }}>Add a document</Text>
+            <Input label="Title" value={title} onChangeText={setTitle} placeholder="e.g. Welcome to the team" />
+            <Input label="Content" value={content} onChangeText={setContent} multiline placeholder="What should cleaners read?" />
+            <Button title="Add onboarding item" variant="secondary" loading={saving} onPress={create} />
+          </Card>
         ) : null}
       </ScrollView>
     </Screen>
-  );
-}
-
-function PostJobForm({ onDone }: { onDone: (id: string) => void }) {
-  const [title, setTitle] = useState("Standard clean");
-  const [address, setAddress] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  return (
-    <View style={{ gap: spacing.md }}>
-      <Input label="Title" value={title} onChangeText={setTitle} />
-      <Input label="Address" value={address} onChangeText={setAddress} />
-      <Input label="Date" value={date} onChangeText={setDate} />
-      <Button title="Create job" onPress={async () => {
-        const j = await api.post("/jobs", {
-          title, address, date, clean_type: "standard",
-          start_window_from: "09:00", start_window_to: "11:00",
-          estimated_duration: 2, pay_rate: 30, client_name: "",
-          client_notes: "", manager_notes: "", required_qualifications: [],
-        });
-        onDone(j.job_id);
-      }} />
-    </View>
   );
 }
