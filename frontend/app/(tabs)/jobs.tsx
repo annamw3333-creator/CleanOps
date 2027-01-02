@@ -1,3 +1,4 @@
+import { localeOf, formatDate, formatTime, money } from "@/src/locale";
 import React, { useCallback, useMemo, useState } from "react";
 import { Text, ScrollView, RefreshControl, View, Pressable } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -27,6 +28,8 @@ function matchesFilter(job: any, filter: FilterKey) {
 
 /** Local JobRow extension (avoids circular import with index; includes pay_rate). */
 function JobCard({ job, onPress }: { job: any; onPress: () => void }) {
+  const { user } = useAuth();
+  const locale = localeOf(user);
   return (
     <Card onPress={onPress} style={{ gap: spacing.sm, borderLeftWidth: 4, borderLeftColor: colors.brand }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -35,10 +38,10 @@ function JobCard({ job, onPress }: { job: any; onPress: () => void }) {
       </View>
       <Text style={{ color: colors.muted }}>{job.address}</Text>
       <Text style={{ color: colors.muted }}>
-        {job.date} · {job.start_window_from || "—"}–{job.start_window_to || "—"}
+        {formatDate(job.date, locale)} · {formatTime(job.start_window_from, locale) || "—"}–{formatTime(job.start_window_to, locale) || "—"}
       </Text>
       {job.pay_rate != null && job.pay_rate !== "" ? (
-        <Text style={{ color: colors.brand, fontWeight: "600" }}>${job.pay_rate}/hr</Text>
+        <Text style={{ color: colors.brand, fontWeight: "600" }}>{money(job.pay_rate, locale)}/hr</Text>
       ) : null}
     </Card>
   );

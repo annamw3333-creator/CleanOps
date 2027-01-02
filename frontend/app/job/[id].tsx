@@ -4,12 +4,16 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { api } from "@/src/api";
 import { Screen, Header, Card, Button, colors, spacing } from "@/src/components/UI";
 import { useTheme } from "@/src/ThemeContext";
+import { useAuth } from "@/src/AuthContext";
+import { localeOf, formatDate } from "@/src/locale";
 
 export default function JobScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { buttonColor, fontFamily } = useTheme();
   const [job, setJob] = useState<any>(null);
+  const { user } = useAuth();
+  const locale = localeOf(user);
   const [msg, setMsg] = useState("");
 
   const load = async () => {
@@ -34,7 +38,7 @@ export default function JobScreen() {
         <Card>
           <Text style={{ fontWeight: "700", color: colors.onSurface, fontFamily }}>{job?.title}</Text>
           <Text style={{ color: colors.muted, fontFamily }}>{job?.address}</Text>
-          <Text style={{ color: colors.muted, fontFamily }}>{job?.date} · {job?.status} · live: {job?.live_status || "—"}</Text>
+          <Text style={{ color: colors.muted, fontFamily }}>{formatDate(job?.date, locale)} · {job?.status} · live: {job?.live_status || "—"}</Text>
         </Card>
         <Card>
           <Text style={{ fontWeight: "700", color: colors.onSurface, marginBottom: 8, fontFamily }}>Job actions</Text>

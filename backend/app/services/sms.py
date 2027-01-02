@@ -18,7 +18,7 @@ if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN:
 def sms_configured() -> bool:
     return bool(_twilio_client and TWILIO_FROM_NUMBER)
 
-def normalize_phone(phone: Optional[str]) -> Optional[str]:
+def normalize_phone(phone: Optional[str], country: Optional[str] = None) -> Optional[str]:
     if not phone:
         return None
     p = "".join(ch for ch in phone if ch.isdigit() or ch == "+")
@@ -26,12 +26,8 @@ def normalize_phone(phone: Optional[str]) -> Optional[str]:
         return None
     if p.startswith("+"):
         return p
-    digits = "".join(ch for ch in p if ch.isdigit())
-    if len(digits) == 10:
-        return f"+1{digits}"
-    if len(digits) == 11 and digits.startswith("1"):
-        return f"+{digits}"
-    return f"+{digits}"
+    from app.services.locale import to_e164
+    return to_e164(phone, country)
 
 def destination_allowed(dest: str) -> bool:
     """In production, allow any configured send; otherwise require allowlist when set."""
@@ -39,8 +35,8 @@ def destination_allowed(dest: str) -> bool:
         return ENV == "production"
     return dest in SMS_ALLOWLIST
 
-async def send_sms(to: Optional[str], body: str, *, force_admin: bool = False) -> dict:
-    dest = normalize_phone(to)
+async def send_sms(to: Optional[str], body: str, *, force_admin: bool = False, country: Optional[str] = None) -> dict:
+    dest = normalize_phone(to, country)
     if not sms_configured():
         logger.info(f"SMS SEND BLOCKED (not configured) -> {dest}: {(body or '')[:60]}")
         return {"sent": False, "reason": "not_configured"}

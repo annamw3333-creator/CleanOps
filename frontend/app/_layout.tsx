@@ -73,6 +73,7 @@ function ThemedShell() {
         <Stack.Screen name="feedback/[token]" />
         <Stack.Screen name="subscription" options={{ presentation: "modal" }} />
         <Stack.Screen name="privacy" />
+        <Stack.Screen name="country-settings" />
         <Stack.Screen name="teams" />
         <Stack.Screen name="operations" />
         <Stack.Screen name="clients" />

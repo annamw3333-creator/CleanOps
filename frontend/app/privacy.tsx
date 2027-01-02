@@ -17,7 +17,7 @@ export default function PrivacyScreen() {
             • Encrypted in transit: connections to CleanOps use HTTPS/TLS.{"\n"}
             • Encrypted at rest: the database stores your data encrypted.{"\n"}
             • Kept separate: each company's clients, cleaners, jobs, schedules, photos, payroll and notes are only available to that company's own admins and team.{"\n"}
-            • The CleanOps team can't view your clients, cleaners or jobs in the app. Platform operations only see company name, account status, plan and billing, user counts, and sign-in records.
+            • The CleanOps team only sees your company name and overall usage numbers (such as staff, client and job counts) — never your clients', cleaners' or jobs' details.
           </Text>
         </Card>
       </ScrollView>

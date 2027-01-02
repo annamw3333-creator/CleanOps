@@ -4,12 +4,15 @@ import {
 } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { useAuth } from "@/src/AuthContext";
+import { localeOf, formatDate, formatTime, money } from "@/src/locale";
 import { api } from "@/src/api";
 import {
   Screen, Header, Card, Button, StatusPill, EmptyState, AdBanner, colors, spacing,
 } from "@/src/components/UI";
 
 export function JobRow({ job, onPress }: { job: any; onPress: () => void }) {
+  const { user } = useAuth();
+  const locale = localeOf(user);
   return (
     <Card onPress={onPress} style={{ gap: spacing.sm, borderLeftWidth: 4, borderLeftColor: colors.brand }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -18,7 +21,7 @@ export function JobRow({ job, onPress }: { job: any; onPress: () => void }) {
       </View>
       <Text style={{ color: colors.muted }}>{job.address}</Text>
       <Text style={{ color: colors.muted }}>
-        {job.date} · {job.start_window_from || job.start_window_from}–{job.start_window_to || job.start_window_to}
+        {formatDate(job.date, locale)} · {formatTime(job.start_window_from, locale) || "—"}–{formatTime(job.start_window_to, locale) || "—"}
       </Text>
     </Card>
   );

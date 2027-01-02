@@ -1,16 +1,33 @@
 import React from "react";
 import { View, Text } from "react-native";
 import { Card, Button, colors, spacing } from "@/src/components/UI";
+import { useAuth } from "@/src/AuthContext";
+import { localeOf, defaultLocale, guessCountry, planPrice, Locale } from "@/src/locale";
 
 export const TRIAL_HEADLINE = "Start your free 10-day trial — no card needed";
 
 export const PRIVACY_BLURB =
-  "Your data is encrypted in transit and at rest, kept separate from every other company, and the CleanOps team can't view your clients, cleaners or jobs in the app — so your client list and staff stay yours.";
+  "Your data is encrypted in transit and at rest and kept separate from every other company. The CleanOps team only sees your company name and overall usage numbers — never your clients', cleaners' or jobs' details — so your client list and staff stay yours.";
+
+export function useLocale(): Locale {
+  const { user } = useAuth() as any;
+  if (user) return localeOf(user);
+  return defaultLocale(guessCountry());
+}
+
+export function planTexts(locale: Locale) {
+  const p = (n: number) => planPrice(n, locale);
+  return {
+    founding: p(10) + " first month, then " + p(29.99) + "/mo locked in for life",
+    professional: p(10) + " first month, " + p(29.99) + "/mo for 3 months, then " + p(99) + "/mo",
+    enterprise: p(189) + "/mo",
+  };
+}
 
 export type Plan = {
   key: "founding" | "professional" | "enterprise";
   name: string;
-  price: string;
+  priceKey: "founding" | "professional" | "enterprise";
   lines: string[];
   highlight?: boolean;
 };
@@ -19,31 +36,33 @@ export const PLANS: Plan[] = [
   {
     key: "founding",
     name: "Founding Partner",
-    price: "$10 first month, then $29.99/mo locked in for life",
+    priceKey: "founding" as const,
     lines: ["Only for the first 10 companies", "Unlimited cleaners", "Every feature included"],
     highlight: true,
   },
   {
     key: "professional",
     name: "Professional",
-    price: "$10 first month, $29.99/mo for 3 months, then $99/mo",
+    priceKey: "professional" as const,
     lines: ["Unlimited cleaners", "Every feature included"],
   },
   {
     key: "enterprise",
     name: "Enterprise",
-    price: "$189/mo",
+    priceKey: "enterprise" as const,
     lines: ["Unlimited everything", "Unlimited cleaners"],
   },
 ];
 
 export function PlanCards({ onChoose, busy }: { onChoose: (tier: Plan["key"]) => void; busy?: string | null }) {
+  const locale = useLocale();
+  const prices = planTexts(locale);
   return (
     <View style={{ gap: spacing.md }}>
       {PLANS.map((p) => (
         <Card key={p.key} style={{ gap: 6, borderColor: p.highlight ? colors.gold : colors.border, borderWidth: p.highlight ? 1.5 : 1 }}>
           <Text style={{ color: p.highlight ? colors.gold : colors.onSurface, fontWeight: "800", fontSize: 17 }}>{p.name}</Text>
-          <Text style={{ color: colors.onSurface, fontWeight: "600" }}>{p.price}</Text>
+          <Text style={{ color: colors.onSurface, fontWeight: "600" }}>{prices[p.priceKey]}</Text>
           {p.lines.map((l) => (
             <Text key={l} style={{ color: colors.muted, fontSize: 13 }}>• {l}</Text>
           ))}

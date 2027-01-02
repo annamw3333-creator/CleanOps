@@ -57,7 +57,8 @@ async def send_job_sms(job_id: str, body: SmsSendIn, user=Depends(_cu)):
         # look up client profile phone
         prof = await db.client_profiles.find_one({"owner_id": job["poster_id"], "client_name": job.get("client_name")})
         to = (prof or {}).get("phone") or job.get("client_phone")
-    dest = normalize_phone(to)
+    from app.services.locale import company_locale
+    dest = normalize_phone(to, (await company_locale(db, user))["country"])
     if not dest:
         raise HTTPException(400, "No destination phone")
     text = body.body

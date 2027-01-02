@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/src/AuthContext";
 import { storage } from "@/src/utils/storage";
 import { Button, colors, spacing } from "@/src/components/UI";
-import { PlanCards, PrivacyNote } from "@/src/components/Plans";
+import { PlanCards, PrivacyNote, planTexts, useLocale } from "@/src/components/Plans";
 
 const EXEMPT = ["/auth", "/change-password", "/subscription", "/privacy"];
 
@@ -44,6 +44,8 @@ export default function TrialGate() {
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const locale = useLocale();
+  const prices = planTexts(locale);
   const trial = (user as any)?.trial;
   const uid = user?.user_id;
 
@@ -101,13 +103,13 @@ export default function TrialGate() {
             </Text>
             <View style={{ gap: 8 }}>
               <Text style={{ color: colors.onSurface, lineHeight: 20 }}>
-                <Text style={{ fontWeight: "800", color: colors.gold }}>Founding Partner</Text> — $10 first month, then $29.99/mo locked in for life. Only for the first 10 companies.
+                <Text style={{ fontWeight: "800", color: colors.gold }}>Founding Partner</Text> — {prices.founding}. Only for the first 10 companies.
               </Text>
               <Text style={{ color: colors.onSurface, lineHeight: 20 }}>
-                <Text style={{ fontWeight: "800" }}>Professional</Text> — $10 first month, $29.99/mo for 3 months, then $99/mo.
+                <Text style={{ fontWeight: "800" }}>Professional</Text> — {prices.professional}.
               </Text>
               <Text style={{ color: colors.onSurface, lineHeight: 20 }}>
-                <Text style={{ fontWeight: "800" }}>Enterprise</Text> — $189/mo, unlimited everything.
+                <Text style={{ fontWeight: "800" }}>Enterprise</Text> — {prices.enterprise}, unlimited everything.
               </Text>
             </View>
             <Button title="Choose a plan" variant="secondary" onPress={goPlans} testID="trial-choose-plan" />

@@ -14,6 +14,7 @@ from tax_data import PROVINCES, PAY_FREQUENCIES, compute_paystub, TAX_YEAR
 from app.services.trial_admin import process_trial_admin
 from app.services.self_serve_trial import process_self_serve_trial, new_trial_fields
 from app.services import tenant
+from app.services import locale as locale_svc
 from app.services.account_access import access_expired, assert_access_not_expired, assert_password_change_not_required, start_access_window_if_needed
 from app.config import (
     ADMIN_EMAIL, ADMIN_EMAILS, SESSION_TTL_DAYS, ALLOW_GUEST_LOGIN, ALLOW_EMERGENT_OAUTH, APP_PUBLIC_URL,
@@ -43,7 +44,7 @@ if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN:
 def sms_configured() -> bool:
     return bool(_twilio_client and TWILIO_FROM_NUMBER)
 
-def normalize_phone(phone: Optional[str]) -> Optional[str]:
+def normalize_phone(phone: Optional[str], country: Optional[str] = None) -> Optional[str]:
     """Best-effort E.164. Assumes North American (+1) when no country code given."""
     if not phone:
         return None
@@ -52,16 +53,12 @@ def normalize_phone(phone: Optional[str]) -> Optional[str]:
         return None
     if p.startswith("+"):
         return p
-    digits = "".join(ch for ch in p if ch.isdigit())
-    if len(digits) == 10:
-        return f"+1{digits}"
-    if len(digits) == 11 and digits.startswith("1"):
-        return f"+{digits}"
-    return f"+{digits}"
+    from app.services.locale import to_e164
+    return to_e164(phone, country)
 
-async def send_sms(to: Optional[str], body: str, *, bypass_allowlist: bool = False) -> dict:
+async def send_sms(to: Optional[str], body: str, *, bypass_allowlist: bool = False, country: Optional[str] = None) -> dict:
     """Send an SMS via Twilio. Gracefully no-ops when not configured. Respects SMS_ALLOWLIST when set."""
-    dest = normalize_phone(to)
+    dest = normalize_phone(to, country)
     if not sms_configured():
         logging.getLogger(__name__).info(f"SMS SEND BLOCKED (not configured) -> {dest}: {(body or '')[:60]}")
         return {"sent": False, "reason": "not_configured"}
@@ -89,20 +86,25 @@ PLANS: dict = {
 }
 _price_cache: dict = {}
 
-async def get_price_id(amount: int) -> str:
-    if amount in _price_cache:
-        return _price_cache[amount]
-    lookup = f"cleanops_monthly_{amount}"
+async def get_price_id(amount: int, currency: str = "usd") -> str:
+    """Look up or create the monthly price for `amount` (minor units) in `currency`.
+    Same price numbers in every supported currency (usd, cad, gbp, eur, aud, nzd)."""
+    currency = (currency or "usd").lower()
+    cache_key = (amount, currency)
+    if cache_key in _price_cache:
+        return _price_cache[cache_key]
+    # Keep the original USD lookup key so existing USD prices are reused.
+    lookup = f"cleanops_monthly_{amount}" if currency == "usd" else f"cleanops_monthly_{amount}_{currency}"
     existing = stripe.Price.list(lookup_keys=[lookup], limit=1)
-    if existing.data:
-        _price_cache[amount] = existing.data[0].id
+    if existing.data and (existing.data[0].currency or "").lower() == currency:
+        _price_cache[cache_key] = existing.data[0].id
         return existing.data[0].id
-    product = stripe.Product.create(name=f"CleanOps ${amount/100:.2f}/mo")
+    product = stripe.Product.create(name=f"CleanOps {amount/100:.2f} {currency.upper()}/mo")
     price = stripe.Price.create(
-        product=product.id, unit_amount=amount, currency="usd",
+        product=product.id, unit_amount=amount, currency=currency,
         recurring={"interval": "month"}, lookup_key=lookup,
     )
-    _price_cache[amount] = price.id
+    _price_cache[cache_key] = price.id
     return price.id
 
 async def founding_spots_taken() -> int:
@@ -366,6 +368,9 @@ class RegisterIn(BaseModel):
     password: str
     name: str
     role: Literal["cleaner", "company_owner", "client", "owner_cleaner"] = "client"
+    country: Optional[str] = None
+    timezone: Optional[str] = None
+    company_name: Optional[str] = None
 
 class LoginIn(BaseModel):
     email: EmailStr
@@ -492,10 +497,16 @@ async def register(body: RegisterIn, request: Request):
         "created_at": now_utc(),
     }
     doc["company_id"] = user_id  # a self-serve sign-up starts its own company
+    country = locale_svc.normalize_country(body.country) or locale_svc.country_for_timezone(body.timezone) or locale_svc.DEFAULT_COUNTRY
+    doc["country"] = country
+    doc["timezone"] = body.timezone if locale_svc.valid_timezone(body.timezone) else locale_svc.COUNTRIES[country]["default_timezone"]
+    if body.company_name and body.company_name.strip():
+        doc["company_name"] = body.company_name.strip()[:120]
     doc.update(new_trial_fields(doc["created_at"]))  # free 10-day trial, full access, no card
     await db.users.insert_one(doc)
     doc = await ensure_admin(doc)
     doc = await process_self_serve_trial(db, doc)
+    doc = await locale_svc.attach_locale(db, doc)
     token = await create_session(user_id)
     await audit(doc, "register", f"role={body.role}", request)
     return {"token": token, "user": with_perks(clean(dict(doc)))}
@@ -530,6 +541,7 @@ async def login(body: LoginIn, request: Request):
     out = with_perks(clean(dict(user)))
     must_change = bool(user.get("must_change_password"))
     out["must_change_password"] = must_change
+    out = await locale_svc.attach_locale(db, out)
     return {"token": token, "user": out, "must_change_password": must_change}
 
 @api_router.post("/auth/google")
@@ -592,6 +604,7 @@ async def me(user=Depends(get_current_user)):
         if emp:
             out["theme_accent"] = emp.get("company_color") or out["theme_accent"]
             out["company_logo"] = emp.get("company_logo") or out.get("company_logo", "")
+    out = await locale_svc.attach_locale(db, out)
     return {"user": out}
 
 @api_router.post("/subscription/upgrade")
@@ -609,7 +622,7 @@ async def upgrade_subscription(body: SubscriptionIn, user=Depends(get_current_us
     return {"user": with_perks(clean(dict(updated)))}
 
 # ---------------- Billing helpers ----------------
-async def setup_subscription_schedule(subscription_id: str, tier: str):
+async def setup_subscription_schedule(subscription_id: str, tier: str, currency: str = "usd"):
     """After first payment, attach a Stripe subscription schedule that auto-steps prices."""
     phases_def = PLANS.get(tier) or []
     if len(phases_def) <= 1 or not subscription_id:
@@ -618,7 +631,7 @@ async def setup_subscription_schedule(subscription_id: str, tier: str):
         sched = stripe.SubscriptionSchedule.create(from_subscription=subscription_id)
         phases = []
         for amount, months in phases_def:
-            pid = await get_price_id(amount)
+            pid = await get_price_id(amount, currency)
             ph = {"items": [{"price": pid, "quantity": 1}], "proration_behavior": "none"}
             if months is not None:
                 ph["duration"] = {"interval": "month", "interval_count": months}
@@ -689,24 +702,33 @@ async def send_cleaner_reminders():
         umap = await users_map(cids)
         ct = (j.get("clean_type") or "standard").replace("_", " ")
         poster = j.get("poster_name", "CleanOps")
+        _pl = await locale_svc.company_locale(db, (await db.users.find_one({"user_id": j.get("poster_id")})) or {})
+        _country = _pl["country"]
+        try:
+            from zoneinfo import ZoneInfo
+            _local_now = now.astimezone(ZoneInfo(_pl["timezone"]))
+            today = _local_now.strftime("%Y-%m-%d")
+            tomorrow = (_local_now + timedelta(days=1)).strftime("%Y-%m-%d")
+        except Exception:
+            pass
         if d == tomorrow and not j.get("sms_upcoming_sent"):
             for cid in cids:
                 c = umap.get(cid)
                 if c and c.get("phone"):
-                    await send_sms(c["phone"], f"Reminder: you have a {ct} clean tomorrow at {j.get('start_window_from','')} — {j.get('address','')}. — {poster}")
+                    await send_sms(c["phone"], f"Reminder: you have a {ct} clean tomorrow at {j.get('start_window_from','')} — {j.get('address','')}. — {poster}", country=_country)
             await db.jobs.update_one({"job_id": j["job_id"]}, {"$set": {"sms_upcoming_sent": True}})
         if d == today and j.get("status") == "pending" and not j.get("checked_in_at") and not j.get("sms_missed_sent"):
             to_t = j.get("start_window_to")
             start_dt = None
             try:
-                start_dt = datetime.strptime(f"{d} {to_t}", "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+                start_dt = datetime.strptime(f"{d} {to_t}", "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo(_pl["timezone"])).astimezone(timezone.utc)
             except Exception:
                 pass
             if start_dt and now > start_dt + timedelta(minutes=15):
                 for cid in cids:
                     c = umap.get(cid)
                     if c and c.get("phone"):
-                        await send_sms(c["phone"], f"Heads up: your {ct} clean at {j.get('address','')} was due to start by {to_t} and hasn't been checked in. Please update the client. — {poster}")
+                        await send_sms(c["phone"], f"Heads up: your {ct} clean at {j.get('address','')} was due to start by {to_t} and hasn't been checked in. Please update the client. — {poster}", country=_country)
                 await db.jobs.update_one({"job_id": j["job_id"]}, {"$set": {"sms_missed_sent": True}})
 
 async def sms_reminder_loop():
@@ -733,7 +755,8 @@ async def create_checkout(body: CheckoutIn, user=Depends(get_current_user)):
     if body.tier == "founding" and await founding_spots_taken() >= FOUNDING_LIMIT:
         raise HTTPException(status_code=409, detail="Founding Partner spots are all claimed")
     intro_amount = PLANS[body.tier][0][0]
-    price_id = await get_price_id(intro_amount)
+    currency = locale_svc.stripe_currency((await locale_svc.company_locale(db, user))["country"])
+    price_id = await get_price_id(intro_amount, currency)
     session = stripe.checkout.Session.create(
         mode="subscription",
         line_items=[{"price": price_id, "quantity": 1}],
@@ -747,7 +770,7 @@ async def create_checkout(body: CheckoutIn, user=Depends(get_current_user)):
         {"stripe_session_id": session.id},
         {"$setOnInsert": {
             "stripe_session_id": session.id, "user_id": user["user_id"],
-            "tier": body.tier, "amount": intro_amount, "currency": "usd",
+            "tier": body.tier, "amount": intro_amount, "currency": currency,
             "status": "pending", "created_at": now_utc(),
         }},
         upsert=True,
@@ -778,7 +801,7 @@ async def billing_status(session_id: str, user=Depends(get_current_user)):
                 updates["pro_99_starts_at"] = now_utc() + timedelta(days=120)
                 updates["renewal_reminder_sent"] = False
             await db.users.update_one({"user_id": user["user_id"]}, {"$set": updates})
-            await setup_subscription_schedule(s.subscription, tier)
+            await setup_subscription_schedule(s.subscription, tier, (txn or {}).get("currency") or "usd")
     updated = await db.users.find_one({"user_id": user["user_id"]})
     return {"payment_status": s.payment_status, "paid": paid, "user": with_perks(clean(dict(updated)))}
 
@@ -1304,7 +1327,7 @@ async def complete_job(job_id: str, user=Depends(get_current_user)):
         base = os.environ.get("APP_PUBLIC_URL", "").rstrip("/")
         link = f"{base}/feedback/{token}" if base else f"feedback code {token}"
         cn = job.get("client_name") or "there"
-        await send_sms(phone, f"Hi {cn}, thanks for choosing {job.get('poster_name','us')}! Your {(job.get('clean_type') or 'standard').replace('_',' ')} clean is complete. We'd love your feedback: {link}")
+        await send_sms(phone, f"Hi {cn}, thanks for choosing {job.get('poster_name','us')}! Your {(job.get('clean_type') or 'standard').replace('_',' ')} clean is complete. We'd love your feedback: {link}", country=(await locale_svc.company_locale(db, user))["country"])
     updated = await db.jobs.find_one({"job_id": job_id})
     return await enrich_job(updated)
 
@@ -1907,7 +1930,7 @@ async def enroute_job(job_id: str, body: LocationIn, user=Depends(get_current_us
     if phone:
         cn = job.get("client_name") or "there"
         ct = (job.get("clean_type") or "standard").replace("_", " ")
-        await send_sms(phone, f"Hi {cn}, your cleaner {user['name']} is on the way for your {ct} clean at {job.get('address','your home')}. — {job.get('poster_name','CleanOps')}")
+        await send_sms(phone, f"Hi {cn}, your cleaner {user['name']} is on the way for your {ct} clean at {job.get('address','your home')}. — {job.get('poster_name','CleanOps')}", country=(await locale_svc.company_locale(db, user))["country"])
     return await enrich_job(await db.jobs.find_one({"job_id": job_id}))
 
 @api_router.post("/jobs/{job_id}/location")

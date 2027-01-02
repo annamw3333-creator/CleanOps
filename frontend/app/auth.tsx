@@ -7,6 +7,8 @@ import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
 import { Button, Input, colors, spacing, radius } from "@/src/components/UI";
 import { PrivacyNote, TRIAL_HEADLINE } from "@/src/components/Plans";
+import { CountryPicker } from "@/src/components/CountryPicker";
+import { guessCountry, browserTimezone, defaultLocale, CountryCode } from "@/src/locale";
 
 const ROLES = [
   { key: "cleaner", label: "Cleaner", desc: "Find jobs & log hours" },
@@ -24,6 +26,9 @@ export default function Auth() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState("cleaner");
+  const [country, setCountry] = useState<CountryCode>("CA");
+  const [companyName, setCompanyName] = useState("");
+  useEffect(() => { setCountry(guessCountry()); }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [inviteToken, setInviteToken] = useState(String(params.set_password || ""));
@@ -36,7 +41,7 @@ export default function Auth() {
         await api.post("/auth/set-password", { token: inviteToken, password });
         setMode("login"); setError("Password set — sign in now"); setPassword("");
       } else if (mode === "login") { const u: any = await login(email.trim(), password); router.replace(u?.must_change_password ? "/change-password" : "/(tabs)"); }
-      else { await register(email.trim(), password, name.trim(), role); router.replace("/(tabs)"); }
+      else { await register(email.trim(), password, name.trim(), role, { country, timezone: browserTimezone() || defaultLocale(country).timezone, company_name: companyName.trim() || undefined }); router.replace("/(tabs)"); }
     } catch (e: any) { setError(e.message || "Something went wrong"); }
     finally { setLoading(false); }
   };
@@ -65,6 +70,10 @@ export default function Auth() {
           {mode === "register" && (
             <>
               <Input label="Full Name" value={name} onChangeText={setName} />
+              {(role === "company_owner" || role === "owner_cleaner") ? (
+                <Input label="Company name" value={companyName} onChangeText={setCompanyName} />
+              ) : null}
+              <CountryPicker value={country} onChange={setCountry} />
               {ROLES.map((r) => (
                 <Pressable key={r.key} onPress={() => setRole(r.key)} style={[styles.role, role === r.key && { borderColor: colors.brand }]}>
                   <Text style={{ fontWeight: "700", color: colors.onSurface }}>{r.label}</Text>

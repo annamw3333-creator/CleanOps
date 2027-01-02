@@ -1,3 +1,5 @@
+import { useAuth } from "@/src/AuthContext";
+import { localeOf, money } from "@/src/locale";
 import React, { useCallback, useState } from "react";
 import { View, Text, ScrollView, RefreshControl } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -6,6 +8,8 @@ import { Screen, Header, Card, colors, spacing } from "@/src/components/UI";
 
 export default function Insights() {
   const router = useRouter();
+  const { user } = useAuth();
+  const locale = localeOf(user);
   const [data, setData] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(async () => { try { setData(await api.get("/insights/summary")); } catch {} }, []);
@@ -21,7 +25,7 @@ export default function Insights() {
         </View>
         <Card>
           <Text style={{ fontWeight: "700", color: colors.onSurface }}>Revenue proxy ${data?.revenue_proxy ?? 0}</Text>
-          <Text style={{ color: colors.muted }}>payroll ${data?.payroll_cost ?? 0} · margin ${data?.margin_proxy ?? 0}</Text>
+          <Text style={{ color: colors.muted }}>payroll {money(data?.payroll_cost ?? 0, locale)} · margin {money(data?.margin_proxy ?? 0, locale)}</Text>
         </Card>
         <Text style={{ fontWeight: "800", color: colors.onSurface }}>Weak clients</Text>
         {(data?.weak_clients || []).map((c: any) => (

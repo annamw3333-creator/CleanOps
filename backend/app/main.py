@@ -104,8 +104,9 @@ app.include_router(shifts.router, prefix="/api")
 app.include_router(extras.router, prefix="/api")
 app.include_router(shoutouts.router, prefix="/api")
 app.include_router(downloads.router, prefix="/api")
-from app.routers import platform
+from app.routers import platform, locale as locale_router
 app.include_router(platform.router, prefix="/api")
+app.include_router(locale_router.router, prefix="/api")
 
 
 async def ensure_company_links():
@@ -124,6 +125,11 @@ async def ensure_company_links():
     )
     async for u in db.users.find({"company_id": {"$exists": False}, "employer_id": {"$in": [None, ""]}}, {"user_id": 1}):
         await db.users.update_one({"user_id": u["user_id"]}, {"$set": {"company_id": u["user_id"]}})
+    # Existing companies default to Canada / America/Regina (currency CAD follows from country).
+    await db.users.update_many(
+        {"country": {"$exists": False}},
+        {"$set": {"country": "CA", "timezone": "America/Regina"}},
+    )
 
 
 @app.on_event("startup")

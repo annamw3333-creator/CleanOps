@@ -132,13 +132,16 @@ async def portal_pay(token: str):
         raise HTTPException(503, "Payments not configured")
     amount = int(round(float(job.get("logged_pay") or job.get("pay_rate") or 0) * 100))
     amount += int(job.get("tip_cents") or 0)
+    from app.services.locale import company_locale, stripe_currency
+    _poster = await db.users.find_one({"user_id": job.get("poster_id")}) or {}
+    _portal_currency = stripe_currency((await company_locale(db, _poster))["country"])
     if amount < 50:
         amount = 5000  # fallback $50 hold when hours not logged yet
     session = stripe.checkout.Session.create(
         mode="payment",
         line_items=[{
             "price_data": {
-                "currency": "cad",
+                "currency": _portal_currency,
                 "product_data": {"name": f"CleanOps — {job.get('title', 'Cleaning')}"},
                 "unit_amount": amount,
             },

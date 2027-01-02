@@ -38,7 +38,7 @@ type AuthCtx = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User | undefined>;
-  register: (email: string, password: string, name: string, role: string) => Promise<void>;
+  register: (email: string, password: string, name: string, role: string, extra?: { country?: string; timezone?: string; company_name?: string }) => Promise<void>;
   loginWithGoogle: (role?: string) => Promise<void>;
   loginAsGuest: () => Promise<void>;
   isGuest: boolean;
@@ -150,8 +150,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return loggedIn;
   };
 
-  const register = async (email: string, password: string, name: string, role: string) => {
-    const res = await api.post("/auth/register", { email, password, name, role });
+  const register = async (email: string, password: string, name: string, role: string, extra?: { country?: string; timezone?: string; company_name?: string }) => {
+    const res = await api.post("/auth/register", { email, password, name, role, ...(extra || {}) });
     await setToken(res.token);
     await clearGuestFlag();
     setIsGuest(false);

@@ -103,4 +103,6 @@ export const api = {
   put: (p: string, body?: any, opts?: any) =>
     request(p, { ...opts, method: "PUT", body: JSON.stringify(body || {}) }),
   del: (p: string, opts?: any) => request(p, { ...opts, method: "DELETE" }),
+  patch: (p: string, body?: any, opts?: any) =>
+    request(p, { ...opts, method: "PATCH", body: JSON.stringify(body || {}) }),
 };
