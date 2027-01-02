@@ -6,6 +6,14 @@ import { useAuth } from "@/src/AuthContext";
 import { localeOf, formatDate, formatTime } from "@/src/locale";
 import { Screen, Header, Card, EmptyState, colors, spacing } from "@/src/components/UI";
 
+function friendlyDetail(detail: string) {
+  return detail
+    .replace(/\bjob_[a-z0-9]+\b/gi, "a job")
+    .replace(/\buser_[a-z0-9]+\b/gi, "a team member")
+    .replace(/\bteam_[a-z0-9]+\b/gi, "a team")
+    .replace(/\bconv_[a-z0-9]+\b/gi, "a conversation");
+}
+
 function actionLabel(action?: string) {
   if (!action) return "Activity";
   const s = action.replace(/[_-]+/g, " ").trim();
@@ -51,7 +59,7 @@ export default function AuditLogScreen() {
           return (
             <Card key={r.audit_id || i} style={{ gap: 4 }}>
               <Text style={{ color: colors.onSurface, fontWeight: "700" }}>{actionLabel(r.action)}</Text>
-              {r.detail ? <Text style={{ color: colors.muted }}>{String(r.detail)}</Text> : null}
+              {r.detail ? <Text style={{ color: colors.muted }}>{friendlyDetail(String(r.detail))}</Text> : null}
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <Text style={{ color: colors.gold, fontSize: 12, flex: 1 }} numberOfLines={1}>{r.actor_email || "Team member"}</Text>
                 <Text style={{ color: colors.muted, fontSize: 12 }}>{stamp}</Text>

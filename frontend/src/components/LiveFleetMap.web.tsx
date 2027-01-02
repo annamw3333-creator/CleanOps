@@ -61,8 +61,11 @@ function markerHtml(m: MapMarker) {
   const shape = m.kind === "crew"
     ? `<div style="width:34px;height:34px;border-radius:17px;background:${m.color};border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#0A192F;font-weight:800;font-size:13px;font-family:system-ui,sans-serif">${esc(m.badge || "")}</div>`
     : `<div style="width:30px;height:30px;border-radius:15px 15px 15px 3px;transform:rotate(-45deg);background:${m.color};border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.45)"></div>`;
-  const label = `<div style="margin-top:4px;padding:3px 8px;border-radius:8px;background:rgba(14,20,32,.92);border:1px solid ${m.color};color:#EAECEF;font:600 12px system-ui,sans-serif;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,.4)">${esc(m.label)}</div>`;
-  return `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,${m.kind === "crew" ? "-17px" : "-30px"});cursor:pointer">${shape}${label}</div>`;
+  const label = `<div style="padding:3px 8px;border-radius:8px;background:rgba(14,20,32,.94);border:1px solid ${m.color};color:#EAECEF;font:600 12px system-ui,sans-serif;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,.4)">${esc(m.label)}</div>`;
+  if (m.kind === "crew") {
+    return `<div style="display:flex;flex-direction:column;align-items:center;gap:3px;transform:translate(-50%,-52px);cursor:pointer">${label}${shape}</div>`;
+  }
+  return `<div style="display:flex;flex-direction:column;align-items:center;gap:3px;transform:translate(-50%,-30px);cursor:pointer">${shape}${label}</div>`;
 }
 
 export default function LiveFleetMap({ markers, height = 380, fallbackCenter = [51.0447, -114.0719] as [number, number] }: { markers: MapMarker[]; height?: number; fallbackCenter?: [number, number] }) {

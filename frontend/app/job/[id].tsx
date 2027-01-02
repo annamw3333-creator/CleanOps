@@ -158,8 +158,7 @@ export default function JobScreen() {
       if (isAssigned) {
         await api.post(`/jobs/${id}/checklist`, { item_id: item.id, photo_base64: data, done: true });
       } else {
-        await api.post(`/jobs/${id}/quality/photos`, { kind: "after", image_base64: data, caption: item.label });
-        await api.post(`/jobs/${id}/checklist/override`, { item_id: item.id, done: true, note: "Photo added by manager" });
+        await api.post(`/jobs/${id}/checklist/override`, { item_id: item.id, done: true, note: "Photo added by manager", photo_base64: data });
       }
       setMsg("Photo saved");
       await load();
@@ -316,7 +315,7 @@ export default function JobScreen() {
                   )}
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: colors.onSurface, fontWeight: "600" }}>{item.label}</Text>
-                    <Text style={{ color: item.photo_base64 ? colors.sage : colors.muted, fontSize: 12 }}>{item.photo_base64 ? "Photo added" : "Photo required"}</Text>
+                    <Text style={{ color: item.photo_base64 ? colors.sage : colors.muted, fontSize: 12 }}>{item.photo_base64 ? "Photo added" : item.done ? "Marked done" : "Photo required"}</Text>
                   </View>
                   {canEditChecklist ? (
                     <Button

@@ -364,6 +364,7 @@ class ChecklistOverrideIn(BaseModel):
     item_id: str
     done: bool = True
     note: str = "manager override"
+    photo_base64: Optional[str] = None
 
 
 @router.post("/jobs/{job_id}/checklist/override")
@@ -378,6 +379,9 @@ async def checklist_override(job_id: str, body: ChecklistOverrideIn, user=Depend
     for item in checklist:
         if item.get("id") == body.item_id or item.get("item_id") == body.item_id:
             item["done"] = body.done
+            if body.photo_base64:
+                item["photo_base64"] = body.photo_base64[:2_000_000]
+                item["done"] = True
             item["overridden_by"] = user["user_id"]
             item["override_note"] = body.note
             found = True
