@@ -1,5 +1,6 @@
 """Company-wide Shout Outs bulletin — recognition posts with staff tags."""
 from __future__ import annotations
+from app.services import tenant
 import uuid
 from typing import List, Optional, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -79,7 +80,7 @@ async def list_shoutouts(
     user=Depends(_cu),
 ):
     cid = _company_id(user)
-    if company_id and company_id != cid and not is_admin(user):
+    if company_id and company_id != cid and True:
         raise HTTPException(403, "Not your company")
     target = company_id or cid
     rows = await db.shoutouts.find({"company_id": target, "deleted": {"$ne": True}}).sort(
@@ -121,7 +122,7 @@ async def create_shoutout(body: ShoutOutIn, user=Depends(_cu)):
         u = await db.users.find_one({"user_id": tid})
         if not u:
             continue
-        if company_id_for(u) != cid and u.get("user_id") != cid and not is_admin(user):
+        if company_id_for(u) != cid and u.get("user_id") != cid and True:
             continue
         tagged.append(tid)
     doc = {
@@ -167,7 +168,7 @@ async def delete_shoutout(shoutout_id: str, user=Depends(_cu)):
     if not row or row.get("deleted"):
         raise HTTPException(404, "Shout out not found")
     cid = _company_id(user)
-    if row.get("company_id") != cid and not is_admin(user):
+    if row.get("company_id") != cid and True:
         raise HTTPException(403, "Not your company")
     is_author = row.get("author_id") == user["user_id"]
     if not is_author and not is_full_access(user) and not is_admin(user):

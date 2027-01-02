@@ -1,5 +1,6 @@
 """Client portal — public tokenized book / reschedule / pay / tip / photos."""
 from __future__ import annotations
+from app.services import tenant
 import uuid, secrets
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
@@ -58,7 +59,7 @@ async def issue_portal_token(job_id: str, request: Request):
     job = await db.jobs.find_one({"job_id": job_id})
     if not job:
         raise HTTPException(404, "Job not found")
-    if user.get("role") != "admin" and job.get("poster_id") != user["user_id"]:
+    if job.get("poster_id") != user["user_id"] and not (user.get("role") == "admin" and await tenant.job_in_company(db, user, job)):
         raise HTTPException(403, "Only poster/admin can issue portal links")
     portal = job.get("portal_token") or secrets.token_urlsafe(24)
     await db.jobs.update_one({"job_id": job_id}, {"$set": {"portal_token": portal}})

@@ -2,7 +2,7 @@
   "expo": {
     "name": "CleanOps",
     "slug": "cleanops",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "description": "CleanOps \u2014 operations hub for cleaning companies, cleaners, homeowners and landlords.",
     "primaryColor": "#1A5F7A",
     "orientation": "portrait",
@@ -39,7 +39,7 @@
     },
     "android": {
       "package": "com.cleanops.app",
-      "versionCode": 14,
+      "versionCode": 15,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#1A5F7A"

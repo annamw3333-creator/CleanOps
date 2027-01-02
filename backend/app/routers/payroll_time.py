@@ -11,6 +11,7 @@ from app.config import GEOFENCE_RADIUS_M
 from app.services.geo import within_geofence
 from app.services.audit import write_audit, now_utc
 from app.deps.authz import assert_job_access, is_owner_role, is_admin
+from app.services import tenant
 
 router = APIRouter(tags=["payroll-time"])
 _cu = __import__("app.routers.core", fromlist=["get_current_user"]).get_current_user
@@ -27,7 +28,7 @@ async def geofence_clock_in(job_id: str, body: ClockIn, user=Depends(_cu)):
     job = await db.jobs.find_one({"job_id": job_id})
     if not job:
         raise HTTPException(404, "Job not found")
-    if user["user_id"] not in (job.get("assigned_cleaners") or []) and user.get("role") != "admin":
+    if user["user_id"] not in (job.get("assigned_cleaners") or []) and not (user.get("role") == "admin" and await tenant.job_in_company(db, user, job)):
         raise HTTPException(403, "Only assigned cleaners can clock in")
     ok, dist = within_geofence(body.latitude, body.longitude, job.get("latitude"), job.get("longitude"), GEOFENCE_RADIUS_M)
     if not ok:
@@ -72,12 +73,10 @@ async def export_hours_csv(
 ):
     if not (is_owner_role(user) or is_admin(user)):
         raise HTTPException(403, "Owners/admins only")
-    if user.get("role") == "admin":
-        logs = await db.hours_log.find({}).to_list(5000)
-    else:
-        cleaner_ids = [x["user_id"] for x in await db.users.find({"employer_id": user["user_id"]}, {"user_id": 1}).to_list(500)]
-        job_ids = [j["job_id"] for j in await db.jobs.find({"poster_id": user["user_id"]}, {"job_id": 1}).to_list(5000)]
-        logs = await db.hours_log.find({"$or": [{"job_id": {"$in": job_ids}}, {"cleaner_id": {"$in": cleaner_ids}}]}).to_list(5000)
+    member_ids = await tenant.company_member_ids(db, user)
+    cleaner_ids = [x["user_id"] for x in await db.users.find({"user_id": {"$in": member_ids}}, {"user_id": 1}).to_list(500)]
+    job_ids = [j["job_id"] for j in await db.jobs.find(await tenant.company_job_filter(db, user), {"job_id": 1}).to_list(5000)]
+    logs = await db.hours_log.find({"$or": [{"job_id": {"$in": job_ids}}, {"cleaner_id": {"$in": cleaner_ids}}]}).to_list(5000)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["log_id", "cleaner_id", "job_id", "job_title", "hours", "pay", "date"])

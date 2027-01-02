@@ -59,7 +59,7 @@ export const QUALIFICATIONS = [
 ];
 
 export const CORE_PROMISE = "One flat monthly price. Unlimited users. Every feature included. No hidden fees. No per-user charges. Cancel anytime.";
-export const BETA_NOTE = "Founding Partner: the first 10 companies lock in $29.99/mo for life — just $10 your first month.";
+export const BETA_NOTE = "Start your free 10-day trial — no card needed. Founding Partner: the first 10 companies lock in $29.99/mo for life — just $10 your first month.";
 
 export const SUBSCRIPTION_TIERS = [
   { id: "founding", name: "Founding Partner", price: "$10", period: "first month", tagline: "First 10 companies only",

@@ -60,6 +60,7 @@ export default function ProfileTab() {
         <Button title="Appearance" icon="color-palette-outline" variant="outline" onPress={() => router.push("/appearance")} />
         <Button title="Subscription" icon="card-outline" variant="outline" onPress={() => router.push("/subscription")} />
         <Button title="Availability" icon="calendar-outline" variant="outline" onPress={() => router.push("/availability")} />
+        <Button title="Privacy" icon="shield-checkmark-outline" variant="outline" onPress={() => router.push("/privacy")} />
         <Button title="Change password" icon="key-outline" variant="outline" onPress={() => router.push("/change-password?voluntary=1")} />
 
         <Button

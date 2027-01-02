@@ -6,6 +6,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/src/AuthContext";
 import { api } from "@/src/api";
 import { Button, Input, colors, spacing, radius } from "@/src/components/UI";
+import { PrivacyNote, TRIAL_HEADLINE } from "@/src/components/Plans";
 
 const ROLES = [
   { key: "cleaner", label: "Cleaner", desc: "Find jobs & log hours" },
@@ -51,10 +52,14 @@ export default function Auth() {
       </View>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+          <View style={{ padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.gold }} testID="trial-headline">
+            <Text style={{ color: colors.gold, fontWeight: "800", textAlign: "center" }}>{TRIAL_HEADLINE}</Text>
+            <Text style={{ color: colors.muted, textAlign: "center", fontSize: 12, marginTop: 4 }}>Full access to every feature for 10 days.</Text>
+          </View>
           {mode !== "setpw" && (
             <View style={styles.tabs}>
               <Pressable onPress={() => setMode("login")} style={[styles.tab, mode === "login" && styles.tabActive]}><Text style={{ color: colors.onSurface, fontWeight: "700" }}>Sign In</Text></Pressable>
-              <Pressable onPress={() => setMode("register")} style={[styles.tab, mode === "register" && styles.tabActive]}><Text style={{ color: colors.onSurface, fontWeight: "700" }}>Register</Text></Pressable>
+              <Pressable onPress={() => setMode("register")} style={[styles.tab, mode === "register" && styles.tabActive]}><Text style={{ color: colors.onSurface, fontWeight: "700" }}>Start free trial</Text></Pressable>
             </View>
           )}
           {mode === "register" && (
@@ -80,12 +85,13 @@ export default function Auth() {
             </>
           )}
           {error ? <Text style={{ color: colors.error, textAlign: "center" }}>{error}</Text> : null}
-          <Button title={mode === "setpw" ? "Set password" : mode === "login" ? "Sign In" : "Create Account"} onPress={submit} loading={loading} />
+          <Button title={mode === "setpw" ? "Set password" : mode === "login" ? "Sign In" : "Start your free 10-day trial"} onPress={submit} loading={loading} />
           {oauthEnabled && mode !== "setpw" ? (
             <Button title="Continue with Google (demo)" variant="outline" onPress={async () => {
               try { await loginWithGoogle(role); router.replace("/(tabs)"); } catch (e: any) { setError(e.message); }
             }} />
           ) : null}
+          <PrivacyNote />
           {guestEnabled && mode !== "setpw" ? (
             <Pressable onPress={async () => { try { await loginAsGuest(); router.replace("/(tabs)"); } catch (e: any) { setError(e.message); } }}>
               <Text style={{ color: colors.brand, textAlign: "center", fontWeight: "700", textDecorationLine: "underline" }}>View Live Demo</Text>

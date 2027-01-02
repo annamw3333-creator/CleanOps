@@ -1,5 +1,6 @@
 """Shift swaps + time-off requests (cleaner request → management approve/deny)."""
 from __future__ import annotations
+from app.services import tenant
 import uuid
 from typing import Optional, Literal
 from fastapi import APIRouter, Depends, HTTPException
@@ -58,7 +59,7 @@ async def approve_swap(swap_id: str, body: DecisionIn = DecisionIn(), user=Depen
     swap = await db.shift_swaps.find_one({"swap_id": swap_id})
     if not swap:
         raise HTTPException(404, "Swap not found")
-    if swap.get("company_id") != company_id_for(user) and user.get("role") != "admin":
+    if swap.get("company_id") != company_id_for(user) and not (user.get("role") == "admin" and swap.get("company_id") in await tenant.company_member_ids(db, user)):
         raise HTTPException(403, "Not your company")
     updates = {"status": "approved", "decided_by": user["user_id"], "decision_note": body.note, "decided_at": now_utc()}
     await db.shift_swaps.update_one({"swap_id": swap_id}, {"$set": updates})

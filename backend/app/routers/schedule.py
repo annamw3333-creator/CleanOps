@@ -1,5 +1,6 @@
 """Smart schedule board — day view + overlap / drive-time warnings."""
 from __future__ import annotations
+from app.services import tenant
 from typing import Optional, List
 from fastapi import APIRouter, Depends, Query
 
@@ -37,8 +38,7 @@ async def schedule_day(
     q: dict = {"date": date[:10], "status": {"$ne": "cancelled"}}
     role = user.get("role")
     if role in ("company_owner", "owner_cleaner", "admin"):
-        if role != "admin":
-            q["poster_id"] = user["user_id"]
+        q.update(await tenant.company_job_filter(db, user))
         if cleaner_id:
             q["assigned_cleaners"] = cleaner_id
     elif role in ("cleaner", "owner_cleaner"):

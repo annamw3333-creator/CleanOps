@@ -10,6 +10,7 @@ import { AuthProvider } from "@/src/AuthContext";
 import { ThemeProvider, useTheme } from "@/src/ThemeContext";
 import DemoBanner from "@/src/components/DemoBanner";
 import PasswordChangeGate from "@/src/components/PasswordChangeGate";
+import TrialGate, { TrialBanner } from "@/src/components/TrialGate";
 import { colors } from "@/src/theme";
 
 LogBox.ignoreAllLogs(true);
@@ -58,6 +59,7 @@ function ThemedShell() {
       <StatusBar style="light" />
       <DemoBanner />
       <PasswordChangeGate />
+      <TrialBanner />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="auth" />
@@ -70,6 +72,7 @@ function ThemedShell() {
         <Stack.Screen name="onboarding" />
         <Stack.Screen name="feedback/[token]" />
         <Stack.Screen name="subscription" options={{ presentation: "modal" }} />
+        <Stack.Screen name="privacy" />
         <Stack.Screen name="teams" />
         <Stack.Screen name="operations" />
         <Stack.Screen name="clients" />
@@ -88,6 +91,7 @@ function ThemedShell() {
         <Stack.Screen name="appearance" />
         <Stack.Screen name="audit-log" />
       </Stack>
+      <TrialGate />
     </View>
   );
 }

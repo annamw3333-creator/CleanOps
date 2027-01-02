@@ -12,6 +12,8 @@ import httpx, stripe, asyncio, resend
 from tax_data import PROVINCES, PAY_FREQUENCIES, compute_paystub, TAX_YEAR
 
 from app.services.trial_admin import process_trial_admin
+from app.services.self_serve_trial import process_self_serve_trial, new_trial_fields
+from app.services import tenant
 from app.services.account_access import access_expired, assert_access_not_expired, assert_password_change_not_required, start_access_window_if_needed
 from app.config import (
     ADMIN_EMAIL, ADMIN_EMAILS, SESSION_TTL_DAYS, ALLOW_GUEST_LOGIN, ALLOW_EMERGENT_OAUTH, APP_PUBLIC_URL,
@@ -489,8 +491,11 @@ async def register(body: RegisterIn, request: Request):
         "account_origin": "independent",
         "created_at": now_utc(),
     }
+    doc["company_id"] = user_id  # a self-serve sign-up starts its own company
+    doc.update(new_trial_fields(doc["created_at"]))  # free 10-day trial, full access, no card
     await db.users.insert_one(doc)
     doc = await ensure_admin(doc)
+    doc = await process_self_serve_trial(db, doc)
     token = await create_session(user_id)
     await audit(doc, "register", f"role={body.role}", request)
     return {"token": token, "user": with_perks(clean(dict(doc)))}
@@ -518,6 +523,7 @@ async def login(body: LoginIn, request: Request):
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"password_hash": hash_password(body.password)}})
     user = await ensure_admin(user)
     user = await process_trial_admin(db, user)
+    user = await process_self_serve_trial(db, user)
     user = await start_access_window_if_needed(db, user)
     token = await create_session(user["user_id"])
     await audit(user, "login", request=request)
@@ -578,6 +584,7 @@ async def guest_login():
 async def me(user=Depends(get_current_user)):
     user = await ensure_admin(user)
     user = await process_trial_admin(db, user)
+    user = await process_self_serve_trial(db, user)
     out = with_perks(clean(dict(user)))
     # Cleaners inherit their employer's brand (accent + logo) so the whole company matches.
     if out.get("role") == "cleaner" and out.get("employer_id"):
@@ -841,7 +848,8 @@ async def geocode(address: str, user=Depends(get_current_user)):
 
 @api_router.get("/users")
 async def list_users(user=Depends(get_current_user)):
-    users = await db.users.find({"user_id": {"$ne": user["user_id"]}}).to_list(200)
+    member_ids = await tenant.company_member_ids(db, user)
+    users = await db.users.find({"user_id": {"$ne": user["user_id"], "$in": member_ids}}).to_list(200)
     counts = await completed_counts([u["user_id"] for u in users if u["role"] in ("cleaner", "owner_cleaner")])
     result = []
     for u in users:
@@ -950,6 +958,7 @@ async def create_job(body: JobIn, user=Depends(get_current_user)):
         "poster_id": user["user_id"],
         "poster_name": user["name"],
         "poster_role": user["role"],
+        "company_id": tenant.company_key(user),
         **data,
         "status": "pending",
         "assigned_cleaners": [],
@@ -969,7 +978,10 @@ async def create_job(body: JobIn, user=Depends(get_current_user)):
 async def list_jobs(scope: str = "available", status: Optional[str] = None, user=Depends(get_current_user)):
     q = {}
     if scope == "mine":
-        q["poster_id"] = user["user_id"]
+        if tenant.is_company_manager(user):
+            q.update(await tenant.company_job_filter(db, user))
+        else:
+            q["poster_id"] = user["user_id"]
     elif scope == "assigned":
         q["assigned_cleaners"] = user["user_id"]
     elif scope == "available":
@@ -1008,7 +1020,7 @@ async def get_job(job_id: str, user=Depends(get_current_user)):
     # IDOR guard: poster, assignee, applicant, or admin only (marketplace "available" list is separate)
     uid = user["user_id"]
     is_party = (
-        user.get("role") == "admin"
+        (user.get("role") == "admin" and await tenant.job_in_company(db, user, job))
         or job.get("poster_id") == uid
         or uid in (job.get("assigned_cleaners") or [])
         or uid in (job.get("applicants") or [])
@@ -1017,7 +1029,7 @@ async def get_job(job_id: str, user=Depends(get_current_user)):
     marketplace_ok = (
         job.get("status") == "pending"
         and not (job.get("assigned_cleaners") or [])
-        and user.get("role") in ("cleaner", "owner_cleaner", "admin")
+        and user.get("role") in ("cleaner", "owner_cleaner")
     )
     if is_employer_cleaner(user) and job.get("poster_id") != user["employer_id"] and uid not in (job.get("assigned_cleaners") or []):
         raise HTTPException(status_code=403, detail="This job isn't available to you")
@@ -1076,7 +1088,7 @@ async def apply_job(job_id: str, user=Depends(get_current_user)):
 @api_router.post("/jobs/{job_id}/assign")
 async def assign_job(job_id: str, body: TeamMemberIn, user=Depends(get_current_user)):
     job = await db.jobs.find_one({"job_id": job_id})
-    if not job or (job["poster_id"] != user["user_id"] and user["role"] != "admin"):
+    if not job or (job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job))):
         raise HTTPException(status_code=403, detail="Not authorized")
     cleaner = await db.users.find_one({"user_id": body.cleaner_id})
     ok, reason = availability_fit(cleaner, job) if cleaner else (True, "")
@@ -1092,7 +1104,7 @@ async def assign_job(job_id: str, body: TeamMemberIn, user=Depends(get_current_u
 @api_router.post("/jobs/{job_id}/unassign")
 async def unassign_job(job_id: str, body: TeamMemberIn, user=Depends(get_current_user)):
     job = await db.jobs.find_one({"job_id": job_id})
-    if not job or (job["poster_id"] != user["user_id"] and user["role"] != "admin"):
+    if not job or (job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job))):
         raise HTTPException(status_code=403, detail="Not authorized")
     await db.jobs.update_one({"job_id": job_id}, {"$pull": {"assigned_cleaners": body.cleaner_id}})
     updated = await db.jobs.find_one({"job_id": job_id})
@@ -1120,7 +1132,7 @@ async def adjust_hours(job_id: str, body: AdjustHoursIn, user=Depends(get_curren
     job = await db.jobs.find_one({"job_id": job_id})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    if job["poster_id"] != user["user_id"] and user["role"] != "admin":
+    if job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job)):
         raise HTTPException(status_code=403, detail="Only the job owner can adjust worked time")
     hours = body.hours
     checked_in = None
@@ -1157,7 +1169,7 @@ async def adjust_hours(job_id: str, body: AdjustHoursIn, user=Depends(get_curren
 async def assign_self(job_id: str, user=Depends(get_current_user)):
     """Owner/manager assigns themselves to clean their own posted job."""
     job = await db.jobs.find_one({"job_id": job_id})
-    if not job or (job["poster_id"] != user["user_id"] and user["role"] != "admin"):
+    if not job or (job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job))):
         raise HTTPException(status_code=403, detail="Not authorized")
     await db.jobs.update_one({"job_id": job_id}, {
         "$addToSet": {"assigned_cleaners": user["user_id"]},
@@ -1188,7 +1200,7 @@ async def respond_job(job_id: str, body: JobRespondIn, user=Depends(get_current_
 @api_router.post("/jobs/{job_id}/status")
 async def set_job_status(job_id: str, body: JobStatusIn, user=Depends(get_current_user)):
     job = await db.jobs.find_one({"job_id": job_id})
-    if not job or (job["poster_id"] != user["user_id"] and user["role"] != "admin"):
+    if not job or (job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job))):
         raise HTTPException(status_code=403, detail="Not authorized")
     updates = {"status": body.status}
     if body.status == "in_progress" and not job.get("checked_in_at"):
@@ -1202,7 +1214,7 @@ async def set_job_status(job_id: str, body: JobStatusIn, user=Depends(get_curren
 @api_router.delete("/jobs/{job_id}")
 async def delete_job(job_id: str, user=Depends(get_current_user)):
     job = await db.jobs.find_one({"job_id": job_id})
-    if not job or (job["poster_id"] != user["user_id"] and user["role"] != "admin"):
+    if not job or (job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job))):
         raise HTTPException(status_code=403, detail="Not authorized")
     await db.jobs.delete_one({"job_id": job_id})
     await audit(user, "job_delete", job.get("title", ""), target=job_id)
@@ -1418,6 +1430,7 @@ async def create_cleaner(body: CreateCleanerIn, user=Depends(get_current_user)):
         "qualifications": [], "hourly_rate": 0, "auto_accept": False,
         "experience_summary": "", "portfolio": [], "availability": [],
         "tier": "free", "account_origin": "employer", "employer_id": user["user_id"],
+        "company_id": tenant.company_key(user),
         "created_at": now_utc(),
         **geo,
     }
@@ -1603,7 +1616,7 @@ async def onboarding_pct(cleaner_id: str) -> int:
 @api_router.post("/jobs/{job_id}/feedback-link")
 async def create_feedback_link(job_id: str, user=Depends(get_current_user)):
     job = await db.jobs.find_one({"job_id": job_id})
-    if not job or (job["poster_id"] != user["user_id"] and user["role"] != "admin"):
+    if not job or (job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job))):
         raise HTTPException(status_code=403, detail="Not authorized")
     token = job.get("feedback_token") or secrets.token_urlsafe(9)
     await db.jobs.update_one({"job_id": job_id}, {"$set": {"feedback_token": token}})
@@ -1669,7 +1682,7 @@ async def list_clients(user=Depends(get_current_user)):
             key = j.get("poster_id") or (j.get("poster_name") or "Client")
             groups.setdefault(key, {"name": j.get("poster_name", "Client"), "jobs": []})["jobs"].append(j)
     else:
-        jobs = await db.jobs.find({"poster_id": user["user_id"]}).to_list(2000)
+        jobs = await db.jobs.find(await tenant.company_job_filter(db, user)).to_list(2000)
         for j in jobs:
             name = (j.get("client_name") or "Client").strip() or "Client"
             groups.setdefault(name.lower(), {"name": name, "jobs": []})["jobs"].append(j)
@@ -1911,7 +1924,7 @@ async def ping_job_location(job_id: str, body: LocationIn, user=Depends(get_curr
 async def live_jobs(user=Depends(get_current_user)):
     if user["role"] not in ("company_owner", "owner_cleaner", "client", "admin"):
         raise HTTPException(status_code=403, detail="Not authorized")
-    q = {} if user["role"] == "admin" else {"poster_id": user["user_id"]}
+    q = await tenant.company_job_filter(db, user) if tenant.is_company_manager(user) else {"poster_id": user["user_id"]}
     q["status"] = {"$in": ["pending", "in_progress"]}
     jobs = await db.jobs.find(q).sort("created_at", -1).to_list(300)
     cutoff = now_utc() - timedelta(minutes=60)
@@ -1935,7 +1948,7 @@ async def live_jobs(user=Depends(get_current_user)):
 # ---------------- Activity feed, metrics & add-ons ----------------
 @api_router.get("/activity")
 async def get_activity(user=Depends(get_current_user)):
-    q = {} if user["role"] == "admin" else {"poster_id": user["user_id"]}
+    q = await tenant.company_job_filter(db, user) if tenant.is_company_manager(user) else {"poster_id": user["user_id"]}
     acts = await db.activity.find(q).sort("created_at", -1).to_list(40)
     return [{"activity_id": a["activity_id"], "kind": a.get("kind"), "text": a.get("text"),
              "job_id": a.get("job_id"), "job_title": a.get("job_title"),
@@ -1945,7 +1958,7 @@ async def get_activity(user=Depends(get_current_user)):
 async def get_metrics(user=Depends(get_current_user)):
     if user["role"] not in ("company_owner", "owner_cleaner", "client", "admin"):
         raise HTTPException(status_code=403, detail="Not authorized")
-    q = {} if user["role"] == "admin" else {"poster_id": user["user_id"]}
+    q = await tenant.company_job_filter(db, user) if tenant.is_company_manager(user) else {"poster_id": user["user_id"]}
     jobs = await db.jobs.find(q).to_list(3000)
     now = now_utc()
     revenue_today = 0.0
@@ -1980,7 +1993,7 @@ async def mark_paid(job_id: str, body: PaidIn, user=Depends(get_current_user)):
     job = await db.jobs.find_one({"job_id": job_id})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    if user["role"] != "admin" and job["poster_id"] != user["user_id"]:
+    if job["poster_id"] != user["user_id"] and not (user["role"] == "admin" and await tenant.job_in_company(db, user, job)):
         raise HTTPException(status_code=403, detail="Not authorized")
     await db.jobs.update_one({"job_id": job_id}, {"$set": {"payroll_paid": body.paid, "paid_at": now_utc() if body.paid else None}})
     return {"ok": True, "paid": body.paid}
@@ -1989,7 +2002,7 @@ async def mark_paid(job_id: str, body: PaidIn, user=Depends(get_current_user)):
 async def reconcile(user=Depends(get_current_user)):
     if user["role"] not in ("company_owner", "owner_cleaner", "admin"):
         raise HTTPException(status_code=403, detail="Not authorized")
-    q = {} if user["role"] == "admin" else {"poster_id": user["user_id"]}
+    q = await tenant.company_job_filter(db, user) if tenant.is_company_manager(user) else {"poster_id": user["user_id"]}
     jobs = await db.jobs.find({**q, "status": "completed"}).to_list(3000)
     now = now_utc()
     by_cleaner: dict = {}
@@ -2035,7 +2048,7 @@ async def request_addon(job_id: str, body: AddonIn, user=Depends(get_current_use
     job = await db.jobs.find_one({"job_id": job_id})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    allowed = user["role"] == "admin" or job["poster_id"] == user["user_id"] or user["user_id"] in job.get("assigned_cleaners", [])
+    allowed = (user["role"] == "admin" and await tenant.job_in_company(db, user, job)) or job["poster_id"] == user["user_id"] or user["user_id"] in job.get("assigned_cleaners", [])
     if not allowed:
         raise HTTPException(status_code=403, detail="Not authorized")
     await db.jobs.update_one({"job_id": job_id}, {"$addToSet": {"addons": body.name}})
@@ -2164,7 +2177,7 @@ async def reset_sample_data(user=Depends(get_current_user)):
 @api_router.get("/audit-log")
 async def get_audit_log(user=Depends(get_current_user)):
     if user["role"] == "admin":
-        q = {}
+        q = {"actor_id": {"$in": await tenant.company_member_ids(db, user)}}
     elif user["role"] in ("company_owner", "owner_cleaner"):
         q = {"actor_id": user["user_id"]}
     else:

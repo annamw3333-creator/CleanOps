@@ -52,6 +52,8 @@ def assert_management(user: dict, detail: str = "Management permission required"
 
 def company_id_for(user: dict) -> Optional[str]:
     """Resolve company (owner) id. Independent cleaners → their own user_id."""
+    if user.get("company_id"):
+        return user["company_id"]
     role = user.get("role")
     if role in BUSINESS_OWNER_ROLES or role == "admin":
         return user.get("user_id")
@@ -72,8 +74,13 @@ def same_company(actor: dict, target: dict) -> bool:
     return False
 
 
+def _admin_same_company(actor: dict, target: dict) -> bool:
+    from app.services.tenant import company_key
+    return company_key(actor) == company_key(target) or target.get("employer_id") == company_key(actor)
+
+
 def assert_same_company(actor: dict, target: dict, detail: str = "Not in the same company"):
-    if is_admin(actor):
+    if is_admin(actor) and _admin_same_company(actor, target):
         return
     if not same_company(actor, target):
         raise HTTPException(status_code=403, detail=detail)
@@ -83,7 +90,7 @@ def can_view_private_docs(actor: dict, cleaner: dict) -> bool:
     if actor.get("user_id") == cleaner.get("user_id"):
         return True
     if is_admin(actor):
-        return True
+        return _admin_same_company(actor, cleaner)
     if is_full_access(actor):
         return same_company(actor, cleaner)
     return False
@@ -117,7 +124,11 @@ def assert_job_access(
     admin_ok: bool = True,
 ):
     if admin_ok and is_admin(user):
-        return
+        from app.services.tenant import company_key
+        key = company_key(user)
+        if job.get("poster_id") in (user.get("user_id"), key) or (job.get("company_id") and job.get("company_id") == key):
+            return
+        # fall through: company colleagues' jobs are allowed by the poster/company checks below
     uid = user.get("user_id")
     if allow_poster and job.get("poster_id") == uid:
         return
@@ -133,7 +144,12 @@ def assert_job_access(
 
 
 def assert_poster_or_admin(user: dict, job: dict):
-    if is_admin(user) or job.get("poster_id") == user.get("user_id"):
+    if is_admin(user):
+        from app.services.tenant import company_key
+        key = company_key(user)
+        if job.get("poster_id") in (user.get("user_id"), key) or (job.get("company_id") and job.get("company_id") == key):
+            return
+    if job.get("poster_id") == user.get("user_id"):
         return
     if is_full_access(user) and job.get("poster_id") == company_id_for(user):
         return

@@ -104,6 +104,26 @@ app.include_router(shifts.router, prefix="/api")
 app.include_router(extras.router, prefix="/api")
 app.include_router(shoutouts.router, prefix="/api")
 app.include_router(downloads.router, prefix="/api")
+from app.routers import platform
+app.include_router(platform.router, prefix="/api")
+
+
+async def ensure_company_links():
+    """Idempotent: admins of the same company share one company_id (Aesthetic Abodes: owner + hello@).
+    Only sets company_id; never touches passwords or access rules."""
+    owner = await db.users.find_one({"is_platform_owner": True}, {"user_id": 1})
+    if not owner:
+        return
+    await db.users.update_one(
+        {"user_id": owner["user_id"], "company_id": {"$exists": False}},
+        {"$set": {"company_id": owner["user_id"]}},
+    )
+    await db.users.update_many(
+        {"company_name": "Aesthetic Abodes", "role": "admin", "company_id": {"$exists": False}},
+        {"$set": {"company_id": owner["user_id"]}},
+    )
+    async for u in db.users.find({"company_id": {"$exists": False}, "employer_id": {"$in": [None, ""]}}, {"user_id": 1}):
+        await db.users.update_one({"user_id": u["user_id"]}, {"$set": {"company_id": u["user_id"]}})
 
 
 @app.on_event("startup")
@@ -116,6 +136,10 @@ async def startup():
             logger.info("Owner admin bootstrap result: %s", result)
     except Exception as e:  # never block startup on bootstrap
         logger.error("Owner admin bootstrap failed: %s", type(e).__name__)
+    try:
+        await ensure_company_links()
+    except Exception as e:
+        logger.error("Company link setup failed: %s", type(e).__name__)
     if ENV == "production":
         logger.info(
             "Production mode: guest login and Emergent OAuth forced OFF; "

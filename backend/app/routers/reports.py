@@ -1,5 +1,6 @@
 """Day-at-a-glance PDF (reportlab)."""
 from __future__ import annotations
+from app.services import tenant
 import io
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -15,8 +16,7 @@ async def day_pdf(date: str = Query(..., description="YYYY-MM-DD"), user=Depends
     if not (is_owner_role(user) or is_admin(user)):
         raise HTTPException(403, "Owners/admins only")
     q = {"date": date[:10]}
-    if not is_admin(user):
-        q["poster_id"] = user["user_id"]
+    q.update(await tenant.company_job_filter(db, user))
     jobs = await db.jobs.find(q).sort("start_window_from", 1).to_list(200)
     try:
         from reportlab.lib.pagesizes import letter

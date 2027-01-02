@@ -17,7 +17,7 @@ export default function DemoBanner() {
       <Ionicons name="eye" size={15} color={colors.gold} />
       <Text style={styles.text} numberOfLines={1}>Demo Mode — exploring CleanOps as a guest</Text>
       <Pressable onPress={exit} style={styles.btn} testID="exit-demo-button">
-        <Text style={styles.btnText}>Sign up</Text>
+        <Text style={styles.btnText}>Start free trial</Text>
       </Pressable>
     </View>
   );

@@ -1,5 +1,6 @@
 """Insights endpoints — jobs/hour, margin proxy, weak clients."""
 from __future__ import annotations
+from app.services import tenant
 from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException
 from app.db import db
@@ -13,7 +14,7 @@ _cu = __import__("app.routers.core", fromlist=["get_current_user"]).get_current_
 async def insights_summary(user=Depends(_cu)):
     if not (is_owner_role(user) or is_admin(user)):
         raise HTTPException(403, "Owners/admins only")
-    q = {} if is_admin(user) else {"poster_id": user["user_id"]}
+    q = await tenant.company_job_filter(db, user)
     jobs = await db.jobs.find(q).to_list(2000)
     completed = [j for j in jobs if j.get("status") == "completed"]
     total_hours = sum(float(j.get("logged_hours") or j.get("estimated_duration") or 0) for j in completed) or 1

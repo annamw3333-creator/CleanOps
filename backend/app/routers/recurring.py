@@ -1,5 +1,6 @@
 """Recurring jobs + missed-clean recovery + membership/plan fields."""
 from __future__ import annotations
+from app.services import tenant
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Literal
@@ -96,7 +97,7 @@ async def create_recurring(body: RecurringIn, user=Depends(_cu)):
 
 @router.get("/recurring")
 async def list_recurring(user=Depends(_cu)):
-    q = {} if user.get("role") == "admin" else {"owner_id": user["user_id"]}
+    q = {"owner_id": {"$in": await tenant.company_member_ids(db, user)}} if tenant.is_company_manager(user) else {"owner_id": user["user_id"]}
     rows = await db.recurring_series.find(q).sort("created_at", -1).to_list(100)
     out = []
     for r in rows:
@@ -109,7 +110,9 @@ async def list_missed(user=Depends(_cu)):
     """Jobs past date still pending/in_progress — missed-clean candidates."""
     today = now_utc().strftime("%Y-%m-%d")
     q = {"date": {"$lt": today}, "status": {"$in": ["pending", "in_progress"]}}
-    if user.get("role") != "admin":
+    if tenant.is_company_manager(user):
+        q.update(await tenant.company_job_filter(db, user))
+    else:
         q["poster_id"] = user["user_id"]
     jobs = await db.jobs.find(q).sort("date", 1).to_list(200)
     result = []
@@ -124,7 +127,7 @@ async def recover_missed(job_id: str, body: MissedRecoverIn, user=Depends(_cu)):
     job = await db.jobs.find_one({"job_id": job_id})
     if not job:
         raise HTTPException(404, "Job not found")
-    if user.get("role") != "admin" and job.get("poster_id") != user["user_id"]:
+    if job.get("poster_id") != user["user_id"] and not (tenant.is_company_manager(user) and await tenant.job_in_company(db, user, job)):
         raise HTTPException(403, "Not authorized")
     new_id = f"job_{uuid.uuid4().hex[:12]}"
     clone = {k: v for k, v in job.items() if k not in ("_id",)}
