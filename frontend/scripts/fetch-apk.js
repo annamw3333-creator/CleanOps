@@ -8,6 +8,7 @@ const { pipeline } = require("stream/promises");
 const BUILDS = [
   { NAME: "CleanOps-1.2.2.apk", SIZE: 86685918, SHA256: "747fa5730478554edfc6b156c01d000e0db6be3362bfa3b7fb028fbc17d1d779" },
   { NAME: "CleanOps-1.2.3.apk", SIZE: 86697862, SHA256: "2cf74a86956214658be12cba8b0226e40ef1eeaf6691a615779e609803a83f79" },
+  { NAME: "CleanOps-1.2.4.apk", SIZE: 86714954, SHA256: "70681ac64885899dcde7760ad11101a493fe7df32f5b690848f4f2f9182bdedd" },
 ];
 const dir = path.join(__dirname, "..", "public", "downloads");
 

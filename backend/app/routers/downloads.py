@@ -6,7 +6,7 @@ from app.db import db
 
 router = APIRouter(tags=["downloads"])
 APK_TYPE = "application/vnd.android.package-archive"
-PUBLISHED = {"CleanOps-1.2.2.apk", "CleanOps-1.2.3.apk"}
+PUBLISHED = {"CleanOps-1.2.2.apk", "CleanOps-1.2.3.apk", "CleanOps-1.2.4.apk"}
 
 
 @router.api_route("/downloads/{filename}", methods=["GET", "HEAD"])
